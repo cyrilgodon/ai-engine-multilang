@@ -81,10 +81,7 @@ if ( file_exists( EAI_ML_PLUGIN_DIR . 'vendor/autoload.php' ) ) {
  * @since 1.0.4
  */
 function eai_ml_activate() {
-	// Log d'activation
-	if ( defined( 'WP_DEBUG' ) && WP_DEBUG ) {
-		error_log( '[AI Engine Multilang v' . EAI_ML_VERSION . '] Plugin activated' );
-	}
+	// Rien à faire à l'activation (dépendances vérifiées au runtime).
 }
 register_activation_hook( __FILE__, 'eai_ml_activate' );
 
@@ -94,10 +91,7 @@ register_activation_hook( __FILE__, 'eai_ml_activate' );
  * @since 1.0.0
  */
 function eai_ml_deactivate() {
-	// Log de désactivation
-	if ( defined( 'WP_DEBUG' ) && WP_DEBUG ) {
-		error_log( '[AI Engine Multilang v' . EAI_ML_VERSION . '] Plugin deactivated' );
-	}
+	// Rien à faire à la désactivation.
 }
 register_deactivation_hook( __FILE__, 'eai_ml_deactivate' );
 
@@ -120,17 +114,17 @@ function eai_ml_init() {
 	// Vérifier Polylang (obligatoire)
 	if ( ! function_exists( 'pll_current_language' ) ) {
 		if ( defined( 'WP_DEBUG' ) && WP_DEBUG ) {
-			error_log( '[AI Engine Multilang v' . EAI_ML_VERSION . '] Polylang not found, plugin inactive' );
+			Elevatio_Journal_R4_V1::pour( 'ai-engine-multilang' )->avertissement( 'multilang_dependance_absente', __FUNCTION__, null, array( 'dependance' => 'polylang' ) );
 		}
-		return; // Sortir silencieusement
+		return; // Plugin inactif (repli voulu)
 	}
-	
+
 	// Vérifier AI Engine (obligatoire)
 	if ( ! class_exists( 'Meow_MWAI_Core' ) ) {
 		if ( defined( 'WP_DEBUG' ) && WP_DEBUG ) {
-			error_log( '[AI Engine Multilang v' . EAI_ML_VERSION . '] AI Engine not found, plugin inactive' );
+			Elevatio_Journal_R4_V1::pour( 'ai-engine-multilang' )->avertissement( 'multilang_dependance_absente', __FUNCTION__, null, array( 'dependance' => 'ai_engine' ) );
 		}
-		return; // Sortir silencieusement
+		return; // Plugin inactif (repli voulu)
 	}
 	
 	// Les 2 dépendances sont présentes, charger les modules
@@ -155,20 +149,6 @@ function eai_ml_init() {
 		$prompt_filter = EAI_ML_Prompt_Filter::get_instance();
 		$priority = isset( $settings['prompt_filter_priority'] ) ? absint( $settings['prompt_filter_priority'] ) : 5;
 		add_filter( 'mwai_ai_instructions', array( $prompt_filter, 'filter_prompt' ), $priority, 2 );
-		
-		error_log( "🔥 [AI Engine Multilang] Prompt Filter ENABLED with priority {$priority} 🔥" );
-	} else {
-		error_log( '❌ [AI Engine Multilang] Prompt Filter DISABLED in settings' );
-	}
-	
-	// Log d'initialisation
-	if ( defined( 'WP_DEBUG' ) && WP_DEBUG ) {
-		error_log( sprintf(
-			'[AI Engine Multilang v%s] Plugin initialized | Polylang: %s | Elevatio: %s',
-			EAI_ML_VERSION,
-			pll_current_language() ?: 'N/A',
-			defined( 'EAI_VERSION' ) ? EAI_VERSION : 'Not installed'
-		) );
 	}
 }
 add_action( 'plugins_loaded', 'eai_ml_init', 20 ); // Priorité 20 = APRÈS AI Engine (10) et Elevatio (15)
