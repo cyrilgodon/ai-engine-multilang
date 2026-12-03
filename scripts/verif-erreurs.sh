@@ -79,10 +79,14 @@ if [ "${#JS[@]}" -gt 0 ]; then
 	for f in "${JS[@]}"; do
 		node --check "${f}" >/dev/null 2>&1 || echec "js_syntaxe fichier=${f}"
 	done
-	if command -v eslint >/dev/null 2>&1; then
-		eslint --no-eslintrc -c scripts/eslint-erreurs.json -- "${JS[@]}" || echec "eslint (no-empty, no-unused-vars caughtErrors:all, prefer-promise-reject-errors)"
+	# Version exacte verrouillée dans tools/eslint/package-lock.json (npm ci --prefix tools/eslint),
+	# la même en local et en CI ; à défaut, l'eslint du PATH.
+	ESLINT=tools/eslint/node_modules/.bin/eslint
+	[ -x "${ESLINT}" ] || ESLINT=eslint
+	if command -v "${ESLINT}" >/dev/null 2>&1; then
+		"${ESLINT}" --no-eslintrc -c scripts/eslint-erreurs.json -- "${JS[@]}" || echec "eslint (no-empty, no-unused-vars caughtErrors:all, prefer-promise-reject-errors)"
 	else
-		echec "eslint absent : installer eslint (contrôle R7 bloquant)"
+		echec "eslint absent : npm ci --prefix tools/eslint (contrôle R7 bloquant)"
 	fi
 fi
 
