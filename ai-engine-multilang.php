@@ -36,6 +36,9 @@ define( 'EAI_ML_PLUGIN_BASENAME', plugin_basename( __FILE__ ) );
 require_once EAI_ML_PLUGIN_DIR . 'includes/class-journal-r4.php';
 
 require_once EAI_ML_PLUGIN_DIR . 'includes/journal-borne.php';
+// Collecte R6 : les erreurs JS des utilisateurs connectés remontent au journal R4 (ai-engine-tools#17)
+require_once EAI_ML_PLUGIN_DIR . 'includes/class-collecte-r6.php';
+Elevatio_Collecte_R6_V1::brancher( EAI_ML_PLUGIN_URL . 'assets/js/erreurs-r6.js', '1.0.0' );
 
 // ============================================================================
 // INTERFACE : Pipeline Nameable (chargée AVANT plugins_loaded)
