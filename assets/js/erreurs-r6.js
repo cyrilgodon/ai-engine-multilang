@@ -96,7 +96,7 @@
 					if (frais) { nonce = frais; }
 					if (r && (r.status === 401 || r.status === 403 || r.status === 429)) { muet = true; }
 				}, function () { /* échec d'envoi ignoré : le filet ne boucle jamais */ });
-			} catch (e) { /* idem */ }
+			} catch { /* idem : le filet ne lève jamais */ }
 		}
 
 		function surErreur(e) {

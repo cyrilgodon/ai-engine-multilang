@@ -75,8 +75,11 @@ $transients = array();
 eai_ml_avertir_borne( 'multilang_dependance_absente', 'eai_ml_init', array( 'dependance' => 'polylang' ) );
 verifie( 4 === count( $lignes ), 'après expiration : nouvelle ligne' );
 
-if ( $echecs > 0 ) {
-	echo "[KO] journal borné : {$echecs}/{$n} en échec\n";
-	exit( 1 );
+/** Bilan lu par fonction : les compteurs sont modifiés par verifie() via global. */
+function bilan(): array {
+	global $echecs, $n;
+	return array( (int) $echecs, (int) $n );
 }
-echo "[OK] journal borné : {$n} vérifications\n";
+list( $nb_echecs, $nb_total ) = bilan();
+echo $nb_echecs > 0 ? "[KO] journal borné : {$nb_echecs}/{$nb_total} en échec\n" : "[OK] journal borné : {$nb_total} vérifications\n";
+exit( $nb_echecs > 0 ? 1 : 0 );
