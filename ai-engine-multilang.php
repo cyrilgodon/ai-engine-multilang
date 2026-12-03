@@ -148,9 +148,6 @@ function eai_ml_init() {
 	// Initialiser le filtre de prompts multilingues
 	$settings = get_option( 'eai_ml_settings', array( 'prompt_filter_enabled' => true, 'prompt_filter_priority' => 5 ) );
 	
-	// LOG FORCÉ pour diagnostic
-	error_log( '🔥 [AI Engine Multilang] Prompt Filter Settings: ' . print_r( $settings, true ) );
-	
 	if ( ! empty( $settings['prompt_filter_enabled'] ) ) {
 		$prompt_filter = EAI_ML_Prompt_Filter::get_instance();
 		$priority = isset( $settings['prompt_filter_priority'] ) ? absint( $settings['prompt_filter_priority'] ) : 5;
