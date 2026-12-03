@@ -1,0 +1,44 @@
+name: verif-erreurs
+
+# Contrôles statiques R7 du standard gestion des erreurs (ai-engine-tools#17, lot L8).
+# Bloquant sur toute PR vers main : mêmes contrôles que le hook pre-push (scripts/verif-erreurs.sh),
+# en cliquet (fichiers modifiés par la PR) ; PHPStan niveau 5 + stubs WordPress contre la baseline
+# (outillage verrouillé dans tools/phpstan/composer.lock), rendu obligatoire par R7_EXIGE_PHPSTAN=1.
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  r7:
+    runs-on: ubuntu-24.04
+    env:
+      R7_EXIGE_PHPSTAN: '1'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # v2
+        with:
+          php-version: '8.3'
+          tools: composer:v2
+          coverage: none
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '20'
+      - name: Outils
+        run: |
+          sudo apt-get install -y --no-install-recommends shellcheck
+          composer install -d tools/phpstan --no-interaction --no-progress --no-plugins --no-scripts
+          npm install --no-save --no-audit --no-fund eslint@8
+          echo "$PWD/node_modules/.bin" >> "$GITHUB_PATH"
+      - name: Contrôles R7 (cliquet sur les fichiers modifiés)
+        run: |
+          base="${{ github.event.pull_request.base.sha || github.event.before }}"
+          scripts/verif-erreurs.sh "$base"
