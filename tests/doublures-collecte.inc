@@ -26,6 +26,61 @@ if ( ! function_exists( 'get_current_user_id' ) ) {
 	}
 }
 
+if ( ! function_exists( 'is_user_logged_in' ) ) {
+	function is_user_logged_in() {
+		return get_current_user_id() > 0;
+	}
+}
+
+if ( ! function_exists( 'current_user_can' ) ) {
+	/** Capacités des rôles WordPress par défaut (et `customer` de WooCommerce), rôle dans $GLOBALS['r6_role']. */
+	function current_user_can( $capability, ...$args ) {
+		$roles = array(
+			'subscriber'    => array( 'read' ),
+			'customer'      => array( 'read' ),
+			'contributor'   => array( 'read', 'edit_posts' ),
+			'author'        => array( 'read', 'edit_posts', 'publish_posts' ),
+			'editor'        => array( 'read', 'edit_posts', 'publish_posts', 'edit_others_posts' ),
+			'administrator' => array( 'read', 'edit_posts', 'publish_posts', 'edit_others_posts', 'manage_options' ),
+		);
+		return is_user_logged_in() && in_array( $capability, $roles[ $GLOBALS['r6_role'] ?? '' ] ?? array(), true );
+	}
+}
+
+if ( ! function_exists( 'get_option' ) ) {
+	function get_option( $option, $default_value = false ) {
+		$o = $GLOBALS['r6_options'] ?? array();
+		return array_key_exists( $option, $o ) ? $o[ $option ] : $default_value;
+	}
+}
+
+if ( ! function_exists( 'get_site_option' ) ) {
+	function get_site_option( $option, $default_value = false, $deprecated = true ) {
+		$o = $GLOBALS['r6_options_reseau'] ?? array();
+		return array_key_exists( $option, $o ) ? $o[ $option ] : $default_value;
+	}
+}
+
+if ( ! function_exists( 'is_multisite' ) ) {
+	function is_multisite() {
+		return ! empty( $GLOBALS['r6_multisite'] );
+	}
+}
+
+if ( ! function_exists( 'apply_filters' ) ) {
+	/** Un seul rappel par crochet, dans $GLOBALS['r6_filtres'][ $hook_name ]. */
+	function apply_filters( $hook_name, $value, ...$args ) {
+		$rappel = $GLOBALS['r6_filtres'][ $hook_name ] ?? null;
+		return is_callable( $rappel ) ? $rappel( $value, ...$args ) : $value;
+	}
+}
+
+if ( ! function_exists( 'rest_authorization_required_code' ) ) {
+	function rest_authorization_required_code() {
+		return is_user_logged_in() ? 403 : 401;
+	}
+}
+
 if ( ! function_exists( 'home_url' ) ) {
 	function home_url( $path = '', $scheme = null ) {
 		return 'https://site.exemple' . $path;

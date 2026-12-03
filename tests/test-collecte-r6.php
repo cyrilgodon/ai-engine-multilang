@@ -15,7 +15,8 @@ require $dir . '/class-collecte-r6.php';
 $GLOBALS['r6_utilisateur'] = 7;
 Elevatio_Journal_R4_V1::definir_ecrivain(
 	static function ( string $ligne ): void {
-		$GLOBALS['r6_lignes'][] = json_decode( $ligne, true );
+		$GLOBALS['r6_lignes'][]  = json_decode( $ligne, true );
+		$GLOBALS['r6_tailles'][] = strlen( $ligne );
 	}
 );
 
@@ -24,6 +25,24 @@ function raz(): void {
 	$GLOBALS['r6_transients'] = array();
 	$GLOBALS['r6_durees']     = array();
 	$GLOBALS['r6_lignes']     = array();
+	$GLOBALS['r6_tailles']    = array();
+}
+/** Site simulé : options du site et du réseau, rôle et compte courant (0 = anonyme), filtres. */
+function site( array $options = array(), string $role = 'subscriber', int $compte = 7, array $reseau = array(), array $filtres = array() ): void {
+	$GLOBALS['r6_options']        = $options;
+	$GLOBALS['r6_options_reseau'] = $reseau;
+	$GLOBALS['r6_multisite']      = array() !== $reseau;
+	$GLOBALS['r6_role']           = $role;
+	$GLOBALS['r6_utilisateur']    = $compte;
+	$GLOBALS['r6_filtres']        = $filtres;
+}
+/** Code HTTP que WordPress sert après le permission_callback : 200 si autorisé, sinon 401/403. */
+function acces(): int {
+	return Elevatio_Collecte_R6_V1::permission() ? 200 : rest_authorization_required_code();
+}
+/** @return int[] tailles en octets des lignes R4 écrites depuis la dernière remise à zéro. */
+function tailles(): array {
+	return $GLOBALS['r6_tailles'] ?? array();
 }
 /** @return array<int, mixed> lignes R4 écrites depuis la dernière remise à zéro. */
 function lignes(): array {
@@ -147,7 +166,11 @@ verifie( 'compte' === $v['etat'] && true === $v['alerte'], '11e envoi → plafon
 $v = $C::debit( 1, $t0 + 31, 'get_transient', 'set_transient' );
 verifie( 'compte' === $v['etat'] && false === $v['alerte'], '12e envoi → une seule alerte par minute' );
 verifie( 'ok' === $C::debit( 1, $t0 + 60, 'get_transient', 'set_transient' )['etat'], 'minute suivante : le compte repasse (fenêtre fixe)' );
-verifie( array( 120 ) === array_values( array_unique( durees() ) ), 'durée des clés : 120 s' );
+$durees_ok = true;
+foreach ( durees() as $cle => $duree ) {
+	$durees_ok = $durees_ok && ( 0 === strpos( $cle, 'elevatio_r6_j_' ) ? 172800 : 120 ) === $duree;
+}
+verifie( $durees_ok && array() !== durees(), 'durée des clés : 120 s à la minute, 2 jours pour le jour' );
 raz();
 $etat = '';
 for ( $c = 1; $c <= 13; $c++ ) {
@@ -157,6 +180,32 @@ for ( $c = 1; $c <= 13; $c++ ) {
 }
 verifie( 'site' === $etat, '13 comptes × 10 → plafond site (120)' );
 verifie( 120 === get_transient( 'elevatio_r6_s_' . intdiv( $t0, 60 ) ), 'compteur site arrêté à 120' );
+verifie( 120 === get_transient( 'elevatio_r6_j_' . intdiv( $t0, 86400 ) ), 'compteur du jour : seuls les envois acceptés comptent' );
+
+// 4 bis. Volume du jour (aristote#9987, MUST 2) : 1000 lignes par jour UTC et par site.
+raz();
+$cle_j = 'elevatio_r6_j_' . intdiv( $t0, 86400 );
+set_transient( $cle_j, 999, 172800 );
+verifie( 'ok' === $C::debit( 1, $t0, 'get_transient', 'set_transient' )['etat'], '1000e envoi du jour passe' );
+$v = $C::debit( 2, $t0 + 60, 'get_transient', 'set_transient' );
+verifie( 'jour' === $v['etat'] && true === $v['alerte'], '1001e envoi → plafond du jour, alerte (autre compte, autre minute)' );
+$v = $C::debit( 3, $t0 + 3600, 'get_transient', 'set_transient' );
+verifie( 'jour' === $v['etat'] && false === $v['alerte'], 'plafond du jour : une seule alerte par jour' );
+verifie( 1000 === get_transient( $cle_j ), 'compteur du jour arrêté à 1000' );
+verifie( 172800 === ( durees()[ 'elevatio_r6_alerte_j_' . intdiv( $t0, 86400 ) ] ?? null ), 'alerte du jour gardée 2 jours' );
+verifie( false === get_transient( 'elevatio_r6_c_2_' . intdiv( $t0 + 60, 60 ) ), 'plafond du jour : rien compté à la minute' );
+verifie( 'ok' === $C::debit( 1, $t0 + 86400, 'get_transient', 'set_transient' )['etat'], 'jour suivant : le site repasse' );
+raz();
+$minuit = ( intdiv( $t0, 86400 ) + 1 ) * 86400;
+set_transient( 'elevatio_r6_j_' . intdiv( $minuit - 1, 86400 ), 1000, 172800 );
+verifie( 'jour' === $C::debit( 1, $minuit - 1, 'get_transient', 'set_transient' )['etat'], 'dernière seconde du jour UTC : encore plafonné' );
+verifie( 'ok' === $C::debit( 1, $minuit, 'get_transient', 'set_transient' )['etat'], 'minuit UTC : nouveau jour, le site repasse' );
+raz();
+set_transient( $cle_j, 1000, 172800 );
+for ( $i = 0; $i < 11; $i++ ) {
+	$v = $C::debit( 1, $t0, 'get_transient', 'set_transient' );
+}
+verifie( 'jour' === $v['etat'] && false === get_transient( 'elevatio_r6_alerte_' . intdiv( $t0, 60 ) ), 'plafond du jour prime sur la minute : pas d\'alerte à la minute' );
 
 // 5. Origine et écran.
 verifie( 'https://site.exemple' === $C::origine( 'https://Site.Exemple:443/x?y' ), 'origine : port par défaut omis, casse' );
@@ -210,6 +259,59 @@ $alertes = array_values(
 );
 verifie( 1 === count( $alertes ) && 7 === ( $alertes[0]['compte'] ?? null ) && 'compte' === ( $alertes[0]['portee'] ?? null ), 'recevoir : une seule ligne de dépassement, avec compte et portée' );
 verifie( 11 === count( lignes() ), 'recevoir : 10 lignes rejet + 1 alerte' );
+
+raz();
+set_transient( 'elevatio_r6_j_' . intdiv( time(), 86400 ), 1000, 172800 );
+$rep = $C::recevoir( requete() );
+$C::recevoir( requete() );
+$l0  = lignes()[0] ?? array();
+verifie( 429 === statut( $rep ) && 'r6_debit' === $rep->get_error_code(), 'recevoir : plafond du jour → 429' );
+verifie( 1 === count( lignes() ) && 'client_js_debit_depasse' === ( $l0['code'] ?? null ) && 'jour' === ( $l0['portee'] ?? null ), 'recevoir : plafond du jour → une seule ligne d\'alerte, portée jour' );
+
+// Volume au pire : la ligne la plus longue que le schéma permet tient en 512 octets.
+raz();
+$long = json_encode( array( 'type' => 'erreur', 'plugin' => 'ai-engine-dynamic-quick-actions', 'source' => str_repeat( 'a', 77 ) . '.js', 'ligne' => 1000000, 'colonne' => 1000000, 'type_erreur' => 'AggregateError', 'page' => 'public', 'ecran' => str_repeat( 'e', 31 ) ) );
+$GLOBALS['r6_utilisateur'] = PHP_INT_MAX;
+$C::recevoir( requete( array( 'body' => $long ) ) );
+$GLOBALS['r6_utilisateur'] = 7;
+verifie( 1 === count( tailles() ) && max( tailles() ) <= 512, 'ligne la plus longue ≤ 512 octets (mesuré : ' . implode( ',', tailles() ) . ')' );
+
+// 7. Permission (aristote#9987, MUST 1) : « connecté » ne veut pas dire « inscrit par soi-même ».
+verifie( array( false, false, false, false, true, false, true, true ) === array( $C::autorise( false, false, false ), $C::autorise( false, false, true ), $C::autorise( false, true, false ), $C::autorise( false, true, true ), $C::autorise( true, false, false ), $C::autorise( true, true, false ), $C::autorise( true, true, true ), $C::autorise( true, false, true ) ), 'autorise : table de vérité' );
+site( array(), 'subscriber', 0 );
+verifie( 401 === acces(), 'anonyme, site fermé → 401' );
+site( array( 'users_can_register' => '1' ), 'subscriber', 0 );
+verifie( 401 === acces(), 'anonyme, site ouvert → 401' );
+site( array( 'users_can_register' => '0' ) );
+verifie( 200 === acces(), 'abonné, site fermé → autorisé' );
+site( array( 'users_can_register' => '1' ) );
+verifie( 403 === acces(), 'abonné fraîchement inscrit, site ouvert → 403 (capacité exigée)' );
+site( array( 'users_can_register' => '1' ), 'contributor' );
+verifie( 200 === acces(), 'contributeur, site ouvert → autorisé (edit_posts)' );
+site( array( 'woocommerce_enable_myaccount_registration' => 'yes' ), 'customer' );
+verifie( 403 === acces(), 'client WooCommerce, inscription « mon compte » ouverte → 403' );
+site( array( 'woocommerce_enable_signup_and_login_from_checkout' => 'yes' ), 'customer' );
+verifie( 403 === acces(), 'client WooCommerce, compte créé au paiement → 403' );
+site( array( 'woocommerce_enable_myaccount_registration' => 'no', 'woocommerce_enable_signup_and_login_from_checkout' => 'no' ), 'customer' );
+verifie( 200 === acces(), 'client WooCommerce, inscriptions WooCommerce fermées → autorisé' );
+site( array( 'users_can_register' => '0' ), 'subscriber', 7, array( 'registration' => 'user' ) );
+verifie( 403 === acces(), 'multisite, inscription réseau « user » → 403' );
+site( array( 'users_can_register' => '0' ), 'subscriber', 7, array( 'registration' => 'all' ) );
+verifie( 403 === acces(), 'multisite, inscription réseau « all » → 403' );
+site( array( 'users_can_register' => '1' ), 'subscriber', 7, array( 'registration' => 'blog' ) );
+verifie( 200 === acces(), 'multisite, réseau « blog » (pas de compte nouveau) : l\'option du site est ignorée → autorisé' );
+$capacite_admin = static function (): string {
+	return 'manage_options';
+};
+site( array( 'users_can_register' => '1' ), 'contributor', 7, array(), array( 'elevatio_r6_capacite' => $capacite_admin ) );
+verifie( 403 === acces(), 'filtre capacité manage_options : contributeur → 403' );
+site( array( 'users_can_register' => '1' ), 'administrator', 7, array(), array( 'elevatio_r6_capacite' => $capacite_admin ) );
+verifie( 200 === acces(), 'filtre capacité manage_options : administrateur → autorisé' );
+site( array( 'users_can_register' => '1' ), 'subscriber', 7, array(), array( 'elevatio_r6_capacite' => static function () { return null; } ) );
+verifie( 'edit_posts' === $C::capacite() && 403 === acces(), 'filtre capacité invalide → edit_posts par défaut' );
+site( array(), 'subscriber', 7, array(), array( 'elevatio_r6_inscription_ouverte' => static function (): bool { return true; } ) );
+verifie( 403 === acces(), 'filtre : autre voie d\'inscription déclarée ouverte → 403' );
+site();
 
 list( $nb_echecs, $nb_total ) = bilan();
 echo $nb_echecs > 0 ? "[KO] collecte R6 : {$nb_echecs}/{$nb_total} en échec\n" : "[OK] collecte R6 : {$nb_total} vérifications\n";

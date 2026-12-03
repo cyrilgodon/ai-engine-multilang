@@ -3,7 +3,8 @@
  * Collecte R6 des erreurs du navigateur, commune aux plugins AI Engine (ai-engine-tools#17, lot L6a).
  *
  * Standard gestion des erreurs v0.1.2, R6 : une erreur JS non attrapée laisse une ligne R4 côté
- * serveur. Route POST /wp-json/elevatio-r6/v1/journal-client, réservée aux utilisateurs connectés.
+ * serveur. Route POST /wp-json/elevatio-r6/v1/journal-client, réservée aux utilisateurs connectés
+ * (et capables, si le site est ouvert à l'inscription), plafonnée par minute et par jour.
  * Spec : ai-engine-tools docs/spec-l6-erreurs-navigateur-17.md (v2). Ordre WordPress : nonce
  * (403), puis rest_pre_dispatch (nos 403/413/415/400 ici, AVANT le décodage JSON), puis
  * permission (401), puis callback (schéma 400, débit 429, 204).
@@ -28,7 +29,14 @@ if ( ! class_exists( 'Elevatio_Collecte_R6_V1', false ) ) {
 		const MAX_CORPS  = 1024;
 		const MAX_COMPTE = 10;
 		const MAX_SITE   = 120;
+		const MAX_JOUR   = 1000;
 		const MAX_NOMBRE = 1000000;
+		const CAPACITE   = 'edit_posts';
+		const DUREE_MIN  = 120;
+		const DUREE_JOUR = 172800;
+
+		/** Options WooCommerce qui créent des comptes « client » sans passer par users_can_register. */
+		const OPTIONS_INSCRIPTION_WC = array( 'woocommerce_enable_myaccount_registration', 'woocommerce_enable_signup_and_login_from_checkout' );
 
 		const PLUGINS      = array( 'ai-engine-elevatio', 'ai-engine-audits', 'ai-engine-dynamic-quick-actions', 'ai-engine-multilang', 'ai-engine-message-reactions' );
 		const TYPES_ERREUR = array( 'Error', 'TypeError', 'ReferenceError', 'SyntaxError', 'RangeError', 'URIError', 'EvalError', 'AggregateError', 'DOMException', 'autre' );
@@ -70,11 +78,41 @@ if ( ! class_exists( 'Elevatio_Collecte_R6_V1', false ) ) {
 				array(
 					'methods'             => 'POST',
 					'callback'            => array( __CLASS__, 'recevoir' ),
-					'permission_callback' => static function () {
-						return is_user_logged_in();
-					},
+					'permission_callback' => array( __CLASS__, 'permission' ),
 				)
 			);
+		}
+
+		/**
+		 * Qui peut écrire (aristote#9987, MUST 1) : un utilisateur connecté ; si le site est ouvert à
+		 * l'inscription, il doit aussi avoir la capacité exigée, sinon n'importe qui s'inscrit et écrit.
+		 * Refus : WordPress répond 401 (non connecté) ou 403 (connecté), rest_authorization_required_code().
+		 */
+		public static function permission(): bool {
+			$connecte = is_user_logged_in();
+			$ouverte  = $connecte && self::inscription_ouverte();
+			return self::autorise( $connecte, $ouverte, $ouverte && current_user_can( self::capacite() ) );
+		}
+
+		/**
+		 * Inscription ouverte : WordPress (users_can_register, ou option réseau `registration` en
+		 * multisite) ou WooCommerce. Filtre `elevatio_r6_inscription_ouverte` pour une autre voie
+		 * d'inscription (extension d'adhésion...) : la déclarer ouverte.
+		 */
+		public static function inscription_ouverte(): bool {
+			$ouverte = is_multisite()
+				? in_array( get_site_option( 'registration' ), array( 'user', 'all' ), true )
+				: (bool) get_option( 'users_can_register' );
+			foreach ( self::OPTIONS_INSCRIPTION_WC as $option ) {
+				$ouverte = $ouverte || 'yes' === get_option( $option );
+			}
+			return (bool) apply_filters( 'elevatio_r6_inscription_ouverte', $ouverte );
+		}
+
+		/** Capacité exigée sur un site ouvert (défaut edit_posts, filtre `elevatio_r6_capacite`). */
+		public static function capacite(): string {
+			$capacite = apply_filters( 'elevatio_r6_capacite', self::CAPACITE );
+			return is_string( $capacite ) ? $capacite : self::CAPACITE;
 		}
 
 		/**
@@ -155,7 +193,7 @@ if ( ! class_exists( 'Elevatio_Collecte_R6_V1', false ) ) {
 		}
 
 		public static function charger_js(): void {
-			if ( self::$js_charge || '' === self::$url_js || ! is_user_logged_in() ) {
+			if ( self::$js_charge || '' === self::$url_js || ! self::permission() ) {
 				return;
 			}
 			self::$js_charge = true;
@@ -179,6 +217,11 @@ if ( ! class_exists( 'Elevatio_Collecte_R6_V1', false ) ) {
 		// ------------------------------------------------------------------
 		// Logique pure (testée sans WordPress : tests/test-collecte-r6.php)
 		// ------------------------------------------------------------------
+
+		/** Connecté, et capable si l'inscription est ouverte (un abonné tout juste inscrit n'écrit pas). */
+		public static function autorise( bool $connecte, bool $inscription_ouverte, bool $capable ): bool {
+			return $connecte && ( ! $inscription_ouverte || $capable );
+		}
 
 		/**
 		 * Contrôles faits avant le décodage du corps.
@@ -278,29 +321,42 @@ if ( ! class_exists( 'Elevatio_Collecte_R6_V1', false ) ) {
 		}
 
 		/**
-		 * Débit en fenêtre FIXE d'une minute (la clé change chaque minute, la durée n'est jamais
-		 * prolongée). Non atomique : un léger dépassement en rafale est admis, le plafond dur est au bord.
+		 * Débit et volume en fenêtres FIXES (la clé change à chaque fenêtre, la durée n'est jamais
+		 * prolongée) : 10/min par compte, 120/min par site, 1000/jour UTC par site (aristote#9987,
+		 * MUST 2 : le journal reste borné). Compteurs en transients, partagés entre processus PHP.
+		 * Non atomique : un léger dépassement en rafale est admis.
+		 * Plafond du jour atteint : une alerte par jour, et plus d'alerte à la minute.
 		 *
 		 * @param callable $lire   function ( string $cle ) : mixed (false si absent)
 		 * @param callable $ecrire function ( string $cle, mixed $valeur, int $duree )
-		 * @return array{etat:string, alerte:bool} etat : ok | compte | site.
+		 * @return array{etat:string, alerte:bool} etat : ok | compte | site | jour.
 		 */
 		public static function debit( int $compte, int $maintenant, callable $lire, callable $ecrire ): array {
-			$fenetre = intdiv( $maintenant, 60 );
-			$cle_c   = 'elevatio_r6_c_' . $compte . '_' . $fenetre;
-			$cle_s   = 'elevatio_r6_s_' . $fenetre;
-			$n_c     = (int) $lire( $cle_c );
-			$n_s     = (int) $lire( $cle_s );
-			if ( $n_c < self::MAX_COMPTE && $n_s < self::MAX_SITE ) {
-				$ecrire( $cle_c, $n_c + 1, 120 );
-				$ecrire( $cle_s, $n_s + 1, 120 );
+			$minute = intdiv( $maintenant, 60 );
+			$jour   = intdiv( $maintenant, 86400 );
+			$cle_c  = 'elevatio_r6_c_' . $compte . '_' . $minute;
+			$cle_s  = 'elevatio_r6_s_' . $minute;
+			$cle_j  = 'elevatio_r6_j_' . $jour;
+			$n_c    = (int) $lire( $cle_c );
+			$n_s    = (int) $lire( $cle_s );
+			$n_j    = (int) $lire( $cle_j );
+			if ( $n_j >= self::MAX_JOUR ) {
+				$etat  = 'jour';
+				$cle_a = 'elevatio_r6_alerte_j_' . $jour;
+				$duree = self::DUREE_JOUR;
+			} elseif ( $n_c < self::MAX_COMPTE && $n_s < self::MAX_SITE ) {
+				$ecrire( $cle_c, $n_c + 1, self::DUREE_MIN );
+				$ecrire( $cle_s, $n_s + 1, self::DUREE_MIN );
+				$ecrire( $cle_j, $n_j + 1, self::DUREE_JOUR );
 				return array( 'etat' => 'ok', 'alerte' => false );
+			} else {
+				$etat  = $n_c >= self::MAX_COMPTE ? 'compte' : 'site';
+				$cle_a = 'elevatio_r6_alerte_' . $minute;
+				$duree = self::DUREE_MIN;
 			}
-			$etat   = $n_c >= self::MAX_COMPTE ? 'compte' : 'site';
-			$cle_a  = 'elevatio_r6_alerte_' . $fenetre;
 			$alerte = false === $lire( $cle_a );
 			if ( $alerte ) {
-				$ecrire( $cle_a, 1, 120 );
+				$ecrire( $cle_a, 1, $duree );
 			}
 			return array( 'etat' => $etat, 'alerte' => $alerte );
 		}
