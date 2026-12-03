@@ -65,6 +65,47 @@ for f in "${PHP[@]}"; do
 	done < <(grep -nE "(^|[^A-Za-z0-9_>:\$'\"])error_log[[:space:]]*\(" -- "${f}" \
 		| grep -vE "ignore-erreur:|^[0-9]+:[[:space:]]*(\*|//|#|/\*)" || [ $? -eq 1 ])
 done
+# PHP : aucune lecture $wpdb dont l'échec serait avalé (R1/R7, lot L5c). Une lecture
+# get_results|get_row|get_var|get_col passe par le helper DU plugin du fichier,
+# <prefixe>_bdd_lue( $wpdb->get_x( … ) ), qui journalise l'échec en R4. Le préfixe attendu est
+# celui du includes/bdd-lue.php le plus proche en remontant : le helper d'un autre plugin
+# serait une fonction indéfinie sur un site qui n'a pas cet autre plugin.
+prefixe_bdd_lue() {
+	local d
+	d=$(dirname -- "$1")
+	while :; do
+		if [ -f "${d}/includes/bdd-lue.php" ]; then
+			sed -nE "s/.*function_exists\( '([a-z][a-z0-9]*)_bdd_lue' \).*/\1/p" -- "${d}/includes/bdd-lue.php" | head -n 1
+			return 0
+		fi
+		[ "${d}" = "." ] && return 0
+		d=$(dirname -- "${d}")
+	done
+}
+for f in "${PHP[@]}"; do
+	case "${f}" in
+		tests/*|*/tests/*|archives/*|*/archives/*) continue ;;
+	esac
+	p=$(prefixe_bdd_lue "${f}")
+	while IFS=: read -r l motif; do
+		case "${motif}" in
+			sans_helper) echec "php_lecture_bdd_non_journalisee fichier=${f}:${l} (aucun includes/bdd-lue.php pour ce plugin)" ;;
+			prefixe) echec "php_bdd_lue_autre_plugin fichier=${f}:${l} (attendu ${p:+${p}_bdd_lue}${p:-aucun helper : pas de includes/bdd-lue.php pour ce plugin})" ;;
+			*) echec "php_lecture_bdd_non_journalisee fichier=${f}:${l} (envelopper dans ${p:-<prefixe>}_bdd_lue())" ;;
+		esac
+	done < <(awk -v p="${p}" '
+		/ignore-erreur:/ { next }
+		/^[[:space:]]*(\*|\/\/|#|\/\*)/ { next }
+		{
+			s = $0
+			if (gsub(/[a-z][a-z0-9_]*_bdd_lue[[:space:]]*\(/, "&", s) > gsub(p "_bdd_lue[[:space:]]*\\(", "&", s) || (p == "" && s ~ /_bdd_lue[[:space:]]*\(/)) { print NR ":prefixe"; next }
+			n = gsub(/\$wpdb->get_(results|row|var|col)[[:space:]]*\(/, "&")
+			if (n == 0) next
+			if (p == "") { print NR ":sans_helper"; next }
+			m = gsub(p "_bdd_lue\\([[:space:]]*\\$wpdb->get_", "&")
+			if (n > m) print NR ":lecture"
+		}' "./${f}")
+done
 # PHPStan niveau 5 + stubs WordPress (outillage isolé dans tools/phpstan/, jamais embarqué).
 # Analyse tout le dépôt (une modification peut casser un autre fichier) ; la dette connue
 # vit dans phpstan-baseline.neon : toute erreur hors baseline est refusée (cliquet).
