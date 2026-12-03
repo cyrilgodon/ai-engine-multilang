@@ -1,0 +1,86 @@
+#!/usr/bin/env bash
+# Contrôles statiques R7 du standard gestion des erreurs (ai-engine-tools#17, lot L8).
+#
+# Appelé par le hook pre-push versionné (scripts/hooks/pre-push) et, à terme, par la CI.
+# Cliquet : par défaut, seuls les fichiers modifiés depuis la base (merge-base avec
+# origin/main) sont contrôlés. Un fichier touché doit sortir propre. --tout contrôle
+# tout le dépôt (rejeu d'audit, la dette existante y apparaît).
+#
+# Usage : scripts/verif-erreurs.sh [--tout | <base>]
+# Exception sur une ligne : commentaire « ignore-erreur: <motif> » sur la ligne même.
+set -Eeuo pipefail
+trap 'echo "[ERR] code=verif_echec_interne ligne=${LINENO} commande=${BASH_COMMAND}" >&2' ERR
+
+ROOT="$(git rev-parse --show-toplevel)"
+cd "${ROOT}"
+EXCLU='(^|/)(node_modules|vendor|dist|archives)/|\.min\.js$|(^|/)Parsedown[^/]*\.php$'
+
+if [ "${1:-}" = "--tout" ]; then
+	mapfile -t FICHIERS < <(git ls-files | grep -vE "${EXCLU}" || [ $? -eq 1 ])
+else
+	BASE="${1:-$(git merge-base HEAD origin/main)}"
+	mapfile -t FICHIERS < <(git diff --name-only --diff-filter=ACMR "${BASE}" HEAD | grep -vE "${EXCLU}" || [ $? -eq 1 ])
+fi
+
+ECHECS=0
+echec() { echo "[KO] $*" >&2; ECHECS=$((ECHECS + 1)); }
+
+PHP=(); JS=(); SH=()
+for f in "${FICHIERS[@]}"; do
+	[ -f "${f}" ] || continue
+	case "${f}" in
+		*.php) PHP+=("${f}") ;;
+		*.js) JS+=("${f}") ;;
+		*.sh|*/hooks/*) SH+=("${f}") ;;
+	esac
+done
+echo "[INFO] fichiers contrôlés : php=${#PHP[@]} js=${#JS[@]} sh=${#SH[@]}"
+
+# Encodage : un fichier UTF-16 échappe à grep et aux linters (piège de l'audit #17).
+for f in "${PHP[@]}" "${JS[@]}" "${SH[@]}"; do
+	if head -c 2 -- "${f}" | od -An -tx1 | grep -qE 'ff fe|fe ff'; then
+		echec "encodage=utf16 fichier=${f} (convertir en UTF-8)"
+	fi
+done
+
+# PHP : syntaxe, puis aucun @ d'étouffement (R1/R7).
+for f in "${PHP[@]}"; do
+	# pas de « -- » : php lirait alors le script sur stdin et attendrait sans fin
+	php -l "./${f}" >/dev/null 2>&1 </dev/null || echec "php_syntaxe fichier=${f}"
+	while IFS= read -r l; do
+		echec "php_arobase fichier=${f}:${l%%:*}"
+	done < <(grep -nE "(^|[^A-Za-z0-9_'\"@.])@[[:space:]]*[\$a-zA-Z_]" -- "${f}" \
+		| grep -vE "ignore-erreur:|^[0-9]+:[[:space:]]*(\*|//|#|/\*)|@(param|return|var|since|package|throws|see|link|global|subpackage|author|version|todo|deprecated|type|example|uses|access|internal|method|property|template|phpstan|psalm)\b|[A-Za-z0-9._%+-]@[A-Za-z0-9.-]" || [ $? -eq 1 ])
+done
+if [ "${#PHP[@]}" -gt 0 ]; then
+	if command -v phpstan >/dev/null 2>&1 || [ -x vendor/bin/phpstan ]; then
+		"$(command -v phpstan || echo vendor/bin/phpstan)" analyse --no-progress --level=5 -- "${PHP[@]}" || echec "phpstan niveau 5"
+	else
+		echo "[NON COUVERT] PHPStan absent sur ce poste : contrôle fait en CI uniquement (ai-engine-tools#17)" >&2
+	fi
+fi
+
+# JS : syntaxe et règles ESLint R7 (JavaScript sans TS).
+if [ "${#JS[@]}" -gt 0 ]; then
+	for f in "${JS[@]}"; do
+		node --check "${f}" >/dev/null 2>&1 || echec "js_syntaxe fichier=${f}"
+	done
+	if command -v eslint >/dev/null 2>&1; then
+		eslint --no-eslintrc -c scripts/eslint-erreurs.json -- "${JS[@]}" || echec "eslint (no-empty, no-unused-vars caughtErrors:all, prefer-promise-reject-errors)"
+	else
+		echec "eslint absent : installer eslint (contrôle R7 bloquant)"
+	fi
+fi
+
+# sh : ShellCheck, en-tête strict, trap ERR.
+for f in "${SH[@]}"; do
+	shellcheck --severity=warning -- "${f}" || echec "shellcheck fichier=${f}"
+	grep -qE '^set -E?euo pipefail' -- "${f}" || echec "sh_sans_set_euo_pipefail fichier=${f}"
+	grep -qE "^trap .*ERR" -- "${f}" || echec "sh_sans_trap_err fichier=${f}"
+done
+
+if [ "${ECHECS}" -gt 0 ]; then
+	echo "[ERR] code=verif_erreurs_ko echecs=${ECHECS} : push refusé (standard gestion des erreurs R7)" >&2
+	exit 1
+fi
+echo "[OK] contrôles R7 verts"

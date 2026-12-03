@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# Hook pre-push versionné (standard gestion des erreurs v0.1.2, R7 ; ai-engine-tools#17).
+# Installation : scripts/installer-hooks.sh. Contournable par --no-verify : l'audit le rejoue.
+set -euo pipefail
+trap 'echo "[ERR] code=pre_push_echec ligne=${LINENO}" >&2' ERR
+exec "$(git rev-parse --show-toplevel)/scripts/verif-erreurs.sh"
