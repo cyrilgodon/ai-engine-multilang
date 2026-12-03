@@ -64,3 +64,6 @@ release/
 /tools/phpstan/.cache/
 # lock de l outillage R7 versionné (ai-engine-tools#17)
 !/tools/phpstan/composer.lock
+
+# Lock versionné de l'eslint du contrôle R7 (ai-engine-tools#17)
+!tools/eslint/package-lock.json
