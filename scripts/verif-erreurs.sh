@@ -25,10 +25,11 @@ fi
 ECHECS=0
 echec() { echo "[KO] $*" >&2; ECHECS=$((ECHECS + 1)); }
 
-PHP=(); JS=(); SH=()
+PHP=(); JS=(); SH=(); CONF_PHPSTAN=0
 for f in "${FICHIERS[@]}"; do
 	[ -f "${f}" ] || continue
 	case "${f}" in
+		phpstan*.neon*|tools/phpstan/composer.*) CONF_PHPSTAN=1 ;;
 		*.php) PHP+=("${f}") ;;
 		*.js) JS+=("${f}") ;;
 		*.sh|*/hooks/*) SH+=("${f}") ;;
@@ -52,11 +53,24 @@ for f in "${PHP[@]}"; do
 	done < <(grep -nE "(^|[^A-Za-z0-9_'\"@.])@[[:space:]]*[\$a-zA-Z_]" -- "${f}" \
 		| grep -vE "ignore-erreur:|^[0-9]+:[[:space:]]*(\*|//|#|/\*)|@(param|return|var|since|package|throws|see|link|global|subpackage|author|version|todo|deprecated|type|example|uses|access|internal|method|property|template|phpstan|psalm)\b|[A-Za-z0-9._%+-]@[A-Za-z0-9.-]" || [ $? -eq 1 ])
 done
-if [ "${#PHP[@]}" -gt 0 ]; then
-	if command -v phpstan >/dev/null 2>&1 || [ -x vendor/bin/phpstan ]; then
-		"$(command -v phpstan || echo vendor/bin/phpstan)" analyse --no-progress --level=5 -- "${PHP[@]}" || echec "phpstan niveau 5"
+# PHPStan niveau 5 + stubs WordPress (outillage isolé dans tools/phpstan/, jamais embarqué).
+# Analyse tout le dépôt (une modification peut casser un autre fichier) ; la dette connue
+# vit dans phpstan-baseline.neon : toute erreur hors baseline est refusée (cliquet).
+PHPSTAN=tools/phpstan/vendor/bin/phpstan
+if [ "${#PHP[@]}" -gt 0 ] || [ "${CONF_PHPSTAN}" -eq 1 ]; then
+	if [ -x "${PHPSTAN}" ] && [ -f phpstan.neon.dist ]; then
+		if php -d memory_limit=1G "${PHPSTAN}" analyse -c phpstan.neon.dist --no-progress --error-format=raw </dev/null; then
+			echo "[OK] phpstan niveau 5 : aucune erreur hors baseline"
+		else
+			echec "phpstan niveau 5 (erreur hors baseline)"
+		fi
+		if [ "${1:-}" = "--tout" ]; then
+			echo "[INFO] dette phpstan en baseline : $(awk '/count:/ {n += $2} END {print n + 0}' phpstan-baseline.neon) erreurs"
+		fi
+	elif [ "${R7_EXIGE_PHPSTAN:-0}" = "1" ]; then
+		echec "phpstan absent alors que R7_EXIGE_PHPSTAN=1 (composer install -d tools/phpstan)"
 	else
-		echo "[NON COUVERT] PHPStan absent sur ce poste : contrôle fait en CI uniquement (ai-engine-tools#17)" >&2
+		echo "[NON COUVERT] PHPStan non installé ici : composer install -d tools/phpstan (bloquant en CI, ai-engine-tools#17)" >&2
 	fi
 fi
 
