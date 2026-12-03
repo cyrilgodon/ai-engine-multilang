@@ -78,9 +78,8 @@ class EAI_ML_Conversation_Handler {
 
 		// Vérifier si le fichier existe
 		if ( ! file_exists( $js_path ) ) {
-			if ( defined( 'WP_DEBUG' ) && WP_DEBUG ) {
-				Elevatio_Journal_R4_V1::pour( 'ai-engine-multilang' )->erreur( 'multilang_script_absent', __METHOD__, null, array( 'fichier' => $js_file ) );
-			}
+			// Repli : conversation sans gestion de langue côté navigateur (une ligne par heure, L6 #17).
+			eai_ml_avertir_borne( 'multilang_script_absent', __METHOD__, array( 'fichier' => $js_file ), true );
 			return;
 		}
 

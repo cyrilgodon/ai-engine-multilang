@@ -35,6 +35,8 @@ define( 'EAI_ML_PLUGIN_BASENAME', plugin_basename( __FILE__ ) );
 // Journal R4 commun : une erreur = une ligne JSON (ai-engine-tools#17)
 require_once EAI_ML_PLUGIN_DIR . 'includes/class-journal-r4.php';
 
+require_once EAI_ML_PLUGIN_DIR . 'includes/journal-borne.php';
+
 // ============================================================================
 // INTERFACE : Pipeline Nameable (chargée AVANT plugins_loaded)
 // ============================================================================
@@ -113,17 +115,13 @@ register_deactivation_hook( __FILE__, 'eai_ml_deactivate' );
 function eai_ml_init() {
 	// Vérifier Polylang (obligatoire)
 	if ( ! function_exists( 'pll_current_language' ) ) {
-		if ( defined( 'WP_DEBUG' ) && WP_DEBUG ) {
-			Elevatio_Journal_R4_V1::pour( 'ai-engine-multilang' )->avertissement( 'multilang_dependance_absente', __FUNCTION__, null, array( 'dependance' => 'polylang' ) );
-		}
+		eai_ml_avertir_borne( 'multilang_dependance_absente', __FUNCTION__, array( 'dependance' => 'polylang' ) );
 		return; // Plugin inactif (repli voulu)
 	}
 
 	// Vérifier AI Engine (obligatoire)
 	if ( ! class_exists( 'Meow_MWAI_Core' ) ) {
-		if ( defined( 'WP_DEBUG' ) && WP_DEBUG ) {
-			Elevatio_Journal_R4_V1::pour( 'ai-engine-multilang' )->avertissement( 'multilang_dependance_absente', __FUNCTION__, null, array( 'dependance' => 'ai_engine' ) );
-		}
+		eai_ml_avertir_borne( 'multilang_dependance_absente', __FUNCTION__, array( 'dependance' => 'ai_engine' ) );
 		return; // Plugin inactif (repli voulu)
 	}
 	
