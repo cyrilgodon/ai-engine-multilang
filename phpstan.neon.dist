@@ -1,0 +1,19 @@
+# PHPStan R7 (ai-engine-tools#17) : niveau 5, stubs WordPress, dette connue en baseline.
+# Installer : composer install -d tools/phpstan ; lancer : scripts/verif-erreurs.sh
+includes:
+	- tools/phpstan/vendor/szepeviktor/phpstan-wordpress/extension.neon
+	- phpstan-baseline.neon
+parameters:
+	level: 5
+	tmpDir: tools/phpstan/.cache
+	paths:
+		- .
+	excludePaths:
+		- archives/*
+		- tools/*
+		- */node_modules/*
+		- node_modules/*
+		- */vendor/*
+		- vendor/*
+		- */Parsedown*.php
+	reportUnmatchedIgnoredErrors: false

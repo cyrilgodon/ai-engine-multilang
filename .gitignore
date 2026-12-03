@@ -61,3 +61,6 @@ dist/
 release/
 
 
+/tools/phpstan/.cache/
+# lock de l outillage R7 versionné (ai-engine-tools#17)
+!/tools/phpstan/composer.lock
