@@ -106,6 +106,22 @@ for f in "${PHP[@]}"; do
 			if (n > m) print NR ":lecture"
 		}' "./${f}")
 done
+# PHP : API publique du journal V1 figée (R4/R7, lot L5c). Six copies de la classe vivent dans
+# cinq plugins et la première chargée gagne (class_exists) : une méthode ajoutée ou changée sur
+# place fait tomber en fatale le plugin qui l'appelle si un autre plugin a chargé l'ancienne copie.
+# Changer l'API = nouvelle classe Elevatio_Journal_R4_V2, jamais la V1 modifiée sur place.
+JOURNAL_V1_API=b5e7d0a90e7f0045e9bcf162d9b9b3f6add90d4ca4f8343941a1b021ba341e28
+for f in "${PHP[@]}"; do
+	case "${f}" in
+		*class-journal-r4.php) ;;
+		*) continue ;;
+	esac
+	grep -q "class Elevatio_Journal_R4_V1\b" -- "${f}" || continue
+	api=$(grep -E '^[[:space:]]*public[[:space:]]+(static[[:space:]]+)?function[[:space:]]' -- "${f}" \
+		| sed -E 's/[[:space:]]+/ /g; s/^ //; s/ ?\{ ?$//' | LC_ALL=C sort | sha256sum | cut -c1-64)
+	[ "${api}" = "${JOURNAL_V1_API}" ] \
+		|| echec "php_journal_v1_api_modifiee fichier=${f} (API publique figée : créer Elevatio_Journal_R4_V2)"
+done
 # PHPStan niveau 5 + stubs WordPress (outillage isolé dans tools/phpstan/, jamais embarqué).
 # Analyse tout le dépôt (une modification peut casser un autre fichier) ; la dette connue
 # vit dans phpstan-baseline.neon : toute erreur hors baseline est refusée (cliquet).
