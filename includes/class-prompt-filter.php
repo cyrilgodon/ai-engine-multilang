@@ -674,9 +674,8 @@ class EAI_ML_Prompt_Filter implements EAI_Pipeline_Nameable {
 	 * @param string $message Message à logger.
 	 */
 	private function log_warning( $message ) {
-		if ( defined( 'WP_DEBUG' ) && WP_DEBUG ) {
-			error_log( sprintf( '[AI Engine Multilang v%s] [Prompt Filter] ⚠️  WARNING: %s', EAI_ML_VERSION, $message ) );
-		}
+		Elevatio_Journal_R4_V1::pour( 'ai-engine-multilang' )
+			->avertissement_texte( 'ml_prompt_filter_avertissement', Elevatio_Journal_R4_V1::appelant(), (string) $message );
 	}
 
 	/**
@@ -686,7 +685,8 @@ class EAI_ML_Prompt_Filter implements EAI_Pipeline_Nameable {
 	 * @param string $message Message à logger.
 	 */
 	private function log_error( $message ) {
-		error_log( sprintf( '[AI Engine Multilang v%s] [Prompt Filter] ❌ ERROR: %s', EAI_ML_VERSION, $message ) );
+		Elevatio_Journal_R4_V1::pour( 'ai-engine-multilang' )
+			->erreur_texte( 'ml_prompt_filter_erreur', Elevatio_Journal_R4_V1::appelant(), (string) $message );
 	}
 
 	/**

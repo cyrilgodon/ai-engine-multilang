@@ -32,6 +32,9 @@ define( 'EAI_ML_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'EAI_ML_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
 define( 'EAI_ML_PLUGIN_BASENAME', plugin_basename( __FILE__ ) );
 
+// Journal R4 commun : une erreur = une ligne JSON (ai-engine-tools#17)
+require_once EAI_ML_PLUGIN_DIR . 'includes/class-journal-r4.php';
+
 // ============================================================================
 // INTERFACE : Pipeline Nameable (chargée AVANT plugins_loaded)
 // ============================================================================
