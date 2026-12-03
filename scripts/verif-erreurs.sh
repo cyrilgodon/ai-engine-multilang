@@ -53,6 +53,18 @@ for f in "${PHP[@]}"; do
 	done < <(grep -nE "(^|[^A-Za-z0-9_'\"@.])@[[:space:]]*[\$a-zA-Z_]" -- "${f}" \
 		| grep -vE "ignore-erreur:|^[0-9]+:[[:space:]]*(\*|//|#|/\*)|@(param|return|var|since|package|throws|see|link|global|subpackage|author|version|todo|deprecated|type|example|uses|access|internal|method|property|template|phpstan|psalm)\b|[A-Za-z0-9._%+-]@[A-Za-z0-9.-]" || [ $? -eq 1 ])
 done
+
+# PHP : aucun error_log() direct (R4/R7). Une trace passe par le journal R4 commun
+# (Elevatio_Journal_R4_V1), seul puits autorisé avec les loggers R4 déclarés ci-dessous.
+for f in "${PHP[@]}"; do
+	case "${f}" in
+		*class-journal-r4.php|*/includes/class-logger.php|*/includes/logger.php|tests/*|*/tests/*) continue ;;
+	esac
+	while IFS= read -r l; do
+		echec "php_error_log_direct fichier=${f}:${l%%:*} (passer par Elevatio_Journal_R4_V1)"
+	done < <(grep -nE "(^|[^A-Za-z0-9_>:\$'\"])error_log[[:space:]]*\(" -- "${f}" \
+		| grep -vE "ignore-erreur:|^[0-9]+:[[:space:]]*(\*|//|#|/\*)" || [ $? -eq 1 ])
+done
 # PHPStan niveau 5 + stubs WordPress (outillage isolé dans tools/phpstan/, jamais embarqué).
 # Analyse tout le dépôt (une modification peut casser un autre fichier) ; la dette connue
 # vit dans phpstan-baseline.neon : toute erreur hors baseline est refusée (cliquet).
