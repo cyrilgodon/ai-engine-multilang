@@ -36,8 +36,7 @@ jobs:
         run: |
           sudo apt-get install -y --no-install-recommends shellcheck
           composer install -d tools/phpstan --no-interaction --no-progress --no-plugins --no-scripts
-          npm install --no-save --no-audit --no-fund eslint@8
-          echo "$PWD/node_modules/.bin" >> "$GITHUB_PATH"
+          npm ci --prefix tools/eslint --ignore-scripts --no-audit --no-fund
       - name: Contrôles R7 (cliquet sur les fichiers modifiés)
         run: |
           base="${{ github.event.pull_request.base.sha || github.event.before }}"
