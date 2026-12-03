@@ -39,11 +39,6 @@ function eai_ml_delete_options() {
 		delete_option( $option );
 		delete_site_option( $option ); // Pour multisite
 	}
-
-	// Log de suppression
-	if ( defined( 'WP_DEBUG' ) && WP_DEBUG ) {
-		error_log( '[AI Engine Multilang] Options deleted during uninstall' );
-	}
 }
 
 /**
@@ -71,11 +66,6 @@ function eai_ml_delete_transients() {
 			)
 		), 'desinstallation_transients_site_echec', __FUNCTION__ );
 	}
-
-	// Log de suppression
-	if ( defined( 'WP_DEBUG' ) && WP_DEBUG ) {
-		error_log( '[AI Engine Multilang] Transients deleted during uninstall' );
-	}
 }
 
 /**
@@ -91,11 +81,6 @@ function eai_ml_delete_user_meta() {
 			'eai_ml_%'
 		)
 	), 'desinstallation_user_meta_echec', __FUNCTION__ );
-
-	// Log de suppression
-	if ( defined( 'WP_DEBUG' ) && WP_DEBUG ) {
-		error_log( '[AI Engine Multilang] User meta deleted during uninstall' );
-	}
 }
 
 /**
@@ -117,10 +102,5 @@ function eai_ml_delete_user_meta() {
 eai_ml_delete_options();
 eai_ml_delete_transients();
 eai_ml_delete_user_meta();
-
-// Log final
-if ( defined( 'WP_DEBUG' ) && WP_DEBUG ) {
-	error_log( '[AI Engine Multilang] Uninstall complete - All data removed' );
-}
 
 
