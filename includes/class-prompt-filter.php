@@ -626,6 +626,10 @@ class EAI_ML_Prompt_Filter implements EAI_Pipeline_Nameable {
 			)
 		);
 
+		// Repli : le cache expire seul ; un échec de purge est journalisé et compté 0.
+		$journal = Elevatio_Journal_R4_V1::pour( 'ai-engine-multilang' );
+		$deleted = $journal->echec_bdd( $deleted, 'cache_prompt_purge_echec', __METHOD__ ) ? 0 : (int) $deleted;
+		$deleted_timeout = $journal->echec_bdd( $deleted_timeout, 'cache_prompt_purge_echec', __METHOD__ ) ? 0 : (int) $deleted_timeout;
 		$total_deleted = $deleted + $deleted_timeout;
 
 		$this->log_info( "Cache cleared: {$total_deleted} transient(s) deleted" );

@@ -15,6 +15,9 @@ if ( ! defined( 'WP_UNINSTALL_PLUGIN' ) ) {
 	exit; // Exit if uninstall not called from WordPress
 }
 
+// La désinstallation tourne sans le fichier principal : le journal R4 se charge ici (ai-engine-tools#17).
+require_once __DIR__ . '/includes/class-journal-r4.php';
+
 /**
  * Supprimer les options WordPress (si le plugin en créait).
  *
@@ -49,24 +52,24 @@ function eai_ml_delete_options() {
 function eai_ml_delete_transients() {
 	global $wpdb;
 
-	// Supprimer tous les transients commençant par 'eai_ml_'
-	$wpdb->query(
+	// Supprimer tous les transients commençant par 'eai_ml_' (repli : la désinstallation continue, échec journalisé)
+	Elevatio_Journal_R4_V1::pour( 'ai-engine-multilang' )->echec_bdd( $wpdb->query(
 		$wpdb->prepare(
 			"DELETE FROM {$wpdb->options} WHERE option_name LIKE %s OR option_name LIKE %s",
 			'_transient_eai_ml_%',
 			'_transient_timeout_eai_ml_%'
 		)
-	);
+	), 'desinstallation_transients_echec', __FUNCTION__ );
 
 	// Pour multisite
 	if ( is_multisite() ) {
-		$wpdb->query(
+		Elevatio_Journal_R4_V1::pour( 'ai-engine-multilang' )->echec_bdd( $wpdb->query(
 			$wpdb->prepare(
 				"DELETE FROM {$wpdb->sitemeta} WHERE meta_key LIKE %s OR meta_key LIKE %s",
 				'_site_transient_eai_ml_%',
 				'_site_transient_timeout_eai_ml_%'
 			)
-		);
+		), 'desinstallation_transients_site_echec', __FUNCTION__ );
 	}
 
 	// Log de suppression
@@ -81,13 +84,13 @@ function eai_ml_delete_transients() {
 function eai_ml_delete_user_meta() {
 	global $wpdb;
 
-	// Supprimer toutes les user meta commençant par 'eai_ml_'
-	$wpdb->query(
+	// Supprimer toutes les user meta commençant par 'eai_ml_' (repli : la désinstallation continue, échec journalisé)
+	Elevatio_Journal_R4_V1::pour( 'ai-engine-multilang' )->echec_bdd( $wpdb->query(
 		$wpdb->prepare(
 			"DELETE FROM {$wpdb->usermeta} WHERE meta_key LIKE %s",
 			'eai_ml_%'
 		)
-	);
+	), 'desinstallation_user_meta_echec', __FUNCTION__ );
 
 	// Log de suppression
 	if ( defined( 'WP_DEBUG' ) && WP_DEBUG ) {

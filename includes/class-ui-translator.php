@@ -102,11 +102,10 @@ class EAI_ML_UI_Translator {
 
 		// Décoder le JSON
 		$json_encoded = $matches[1];
-		$params = json_decode( html_entity_decode( $json_encoded ), true );
+		$params = Elevatio_Journal_R4_V1::pour( 'ai-engine-multilang' )->json_tableau( html_entity_decode( $json_encoded ), __METHOD__, 'ui_params_json_invalide' );
 
-		if ( ! $params ) {
-			error_log( '[AI Engine Multilang] UI Translator ERROR: Failed to decode data-params JSON' );
-			return $output;
+		if ( empty( $params ) ) {
+			return $output; // Repli : chatbot affiché sans traduction de l'interface (JSON invalide déjà journalisé).
 		}
 
 		// Clés des textes UI à traduire (en camelCase car déjà converties par AI Engine)

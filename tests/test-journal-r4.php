@@ -152,6 +152,36 @@ class Appelant_Test {
 verifier( 'Appelant_Test::agir' === ( new Appelant_Test() )->agir(), 'appelant() = méthode appelante' );
 verifier( 'global' === helper_ancien_style( 'x' ), 'appelant() hors fonction = global' );
 
+// 6 ter. json_tableau() (lot L5) : R1 pour json_decode, jamais le texte au journal.
+$avant = count( $lignes );
+verifier( array( 'a' => 1 ) === $j->json_tableau( '{"a":1}', 'test::json' ), 'json_tableau : objet décodé' );
+verifier( array() === $j->json_tableau( null, 'test::json' ), 'json_tableau : null = tableau vide' );
+verifier( array() === $j->json_tableau( '', 'test::json' ), 'json_tableau : vide = tableau vide' );
+verifier( array() === $j->json_tableau( 'null', 'test::json' ), 'json_tableau : « null » = tableau vide' );
+verifier( array( 2 ) === $j->json_tableau( array( 2 ), 'test::json' ), 'json_tableau : tableau déjà décodé rendu tel quel' );
+verifier( count( $lignes ) === $avant, 'json_tableau : aucune ligne sur les cas valides' );
+verifier( null === $j->json_tableau( '{"courriel":"' . $faux_courriel . '"', 'test::json', 'test_json_casse', array( 'audit_id' => 7 ) ), 'json_tableau : JSON cassé = null' );
+$d = derniere( $lignes );
+verifier( count( $lignes ) === $avant + 1, 'json_tableau : une ligne sur JSON cassé' );
+verifier( 'warn' === ( $d['niveau'] ?? '' ) && 'test_json_casse' === ( $d['code'] ?? '' ) && 7 === ( $d['audit_id'] ?? 0 ), 'json_tableau : warn, code et champ' );
+verifier( false === strpos( (string) end( $lignes ), 'exemple.invalid' ), 'json_tableau : le texte du JSON ne sort pas' );
+verifier( '' !== (string) ( $d['detail'] ?? '' ), 'json_tableau : raison du rejet en detail' );
+verifier( null === $j->json_tableau( '"chaine"', 'test::json' ), 'json_tableau : scalaire JSON = null' );
+verifier( null === $j->json_tableau( 42, 'test::json' ), 'json_tableau : type non texte = null' );
+verifier( count( $lignes ) === $avant + 3, 'json_tableau : une ligne par rejet' );
+
+// 6 quater. echec_bdd() (lot L5) : R1 pour $wpdb, sans le texte de last_error.
+$avant = count( $lignes );
+verifier( false === $j->echec_bdd( 1, 'test_bdd', 'test::bdd' ), 'echec_bdd : 1 ligne touchée = succès' );
+verifier( false === $j->echec_bdd( 0, 'test_bdd', 'test::bdd' ), 'echec_bdd : 0 ligne touchée = succès' );
+verifier( count( $lignes ) === $avant, 'echec_bdd : aucune ligne sur succès' );
+$GLOBALS['wpdb'] = (object) array( 'last_error' => "Duplicate entry '$faux_courriel' for key 'x'", 'dbh' => null );
+verifier( true === $j->echec_bdd( false, 'test_bdd_echec', 'test::bdd', array( 'audit_id' => 9 ) ), 'echec_bdd : false = échec' );
+$d = derniere( $lignes );
+verifier( 'error' === ( $d['niveau'] ?? '' ) && 'test_bdd_echec' === ( $d['code'] ?? '' ) && 9 === ( $d['audit_id'] ?? 0 ), 'echec_bdd : error, code et champ' );
+verifier( false === strpos( (string) end( $lignes ), 'exemple.invalid' ) && false === strpos( (string) end( $lignes ), 'Duplicate' ), 'echec_bdd : last_error ne sort pas' );
+unset( $GLOBALS['wpdb'] );
+
 // 7. Chaque écriture = exactement une ligne JSON valide.
 foreach ( $lignes as $i => $ligne ) {
 	verifier( false === strpos( $ligne, "\n" ) && is_array( json_decode( $ligne, true ) ), "ligne $i : JSON sur une ligne" );

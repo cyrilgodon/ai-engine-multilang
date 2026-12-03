@@ -24,6 +24,8 @@
  *   $journal->erreur( 'audit_execution_echec', __METHOD__, $e, array( 'audit_id' => $id ) );
  *   $journal->avertissement( 'audit_reponse_vide', __METHOD__, null, array( 'audit_id' => $id ) );
  *   Elevatio_Journal_R4_V1::correlation(); // id à rendre à l'appelant (R5)
+ *   $tableau = $journal->json_tableau( $ligne->extra, __METHOD__ ) ?? array(); // R1 json_decode
+ *   if ( $journal->echec_bdd( $wpdb->insert( $table, $donnees ), 'x_insert_echec', __METHOD__ ) ) { return false; }
  *
  * PHP >= 7.4, sans mbstring obligatoire.
  */
@@ -113,6 +115,62 @@ if ( ! class_exists( 'Elevatio_Journal_R4_V1', false ) ) {
 		/** Pendant de erreur_texte() en niveau warn. */
 		public function avertissement_texte( string $code, string $ou, string $detail, array $champs = array() ): void {
 			$this->ecrire( 'warn', $code, $ou, null, $champs, $detail );
+		}
+
+		/**
+		 * R1 pour json_decode (lot L5) : rend le tableau décodé, ou null si le texte est invalide
+		 * ou n'est pas un objet/tableau JSON, après UNE ligne warn qui porte la raison
+		 * (json_last_error_msg), jamais le texte. Vide, null ou « null » : array() sans ligne
+		 * (colonne vide = état normal). L'appelant décide du repli : `?? array()` s'il peut
+		 * continuer, sinon il rend une erreur.
+		 *
+		 * @param mixed $json
+		 * @return array<mixed>|null
+		 */
+		public function json_tableau( $json, string $ou, string $code = 'json_invalide', array $champs = array() ): ?array {
+			if ( is_array( $json ) ) {
+				return $json;
+			}
+			if ( null === $json || '' === $json ) {
+				return array();
+			}
+			if ( ! is_string( $json ) ) {
+				$this->ecrire( 'warn', $code, $ou, null, $champs, 'type inattendu : ' . gettype( $json ) );
+				return null;
+			}
+			$valeur = json_decode( $json, true );
+			if ( is_array( $valeur ) ) {
+				return $valeur;
+			}
+			if ( JSON_ERROR_NONE === json_last_error() ) {
+				if ( null === $valeur ) {
+					return array();
+				}
+				$this->ecrire( 'warn', $code, $ou, null, $champs, 'JSON valide mais pas un tableau : ' . gettype( $valeur ) );
+				return null;
+			}
+			$this->ecrire( 'warn', $code, $ou, null, $champs, json_last_error_msg() );
+			return null;
+		}
+
+		/**
+		 * R1 pour $wpdb (lot L5) : vrai si l'opération a échoué (résultat false), après UNE ligne
+		 * error. Le texte de $wpdb->last_error n'est PAS journalisé (il peut porter les valeurs de
+		 * la requête) : seul le numéro d'erreur SQL l'est, s'il est lisible.
+		 * Usage : if ( $journal->echec_bdd( $wpdb->insert( ... ), 'x_insert_echec', __METHOD__ ) ) { ... }
+		 *
+		 * @param mixed $resultat
+		 */
+		public function echec_bdd( $resultat, string $code, string $ou, array $champs = array() ): bool {
+			if ( false !== $resultat ) {
+				return false;
+			}
+			$bdd = isset( $GLOBALS['wpdb'] ) && is_object( $GLOBALS['wpdb'] ) && isset( $GLOBALS['wpdb']->dbh ) ? $GLOBALS['wpdb']->dbh : null;
+			if ( $bdd instanceof \mysqli ) {
+				$champs['errno_sql'] = (int) mysqli_errno( $bdd );
+			}
+			$this->ecrire( 'error', $code, $ou, null, $champs );
+			return true;
 		}
 
 		/**
