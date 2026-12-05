@@ -116,7 +116,7 @@ verifie( 415 === $C::controle_avant( 'POST', '', $J, false, null, $OS )[0], 'san
 verifie( array( 400, 'r6_nonce_en_parametre' ) === $C::controle_avant( 'POST', 'application/json', $J, true, null, $OS ), '_wpnonce en paramètre → 400' );
 
 // 2. Schéma.
-$complet = array( 'type' => 'erreur', 'plugin' => 'ai-engine-audits', 'source' => 'admin.js', 'ligne' => 12, 'colonne' => 1000000, 'type_erreur' => 'TypeError', 'page' => 'admin', 'ecran' => 'ai-engine-elevatio-documents' );
+$complet = array( 'type' => 'erreur', 'plugin' => 'ai-engine-audits', 'source' => '/wp-content/plugins/ai-engine-audits/assets/js/admin.js', 'ligne' => 12, 'colonne' => 1000000, 'type_erreur' => 'TypeError', 'page' => 'admin', 'ecran' => 'ai-engine-elevatio-documents' );
 verifie( $complet === $C::valider( $complet ), 'événement complet accepté tel quel' );
 verifie( array( 'type' => 'rejet' ) === $C::valider( array( 'type' => 'rejet' ) ), 'type seul accepté' );
 verifie( array( 'type' => 'erreur', 'plugin' => 'autre' ) === $C::valider( array( 'type' => 'erreur', 'plugin' => 'autre' ) ), 'plugin autre accepté' );
@@ -127,12 +127,9 @@ $refus = array(
 	'clé pile'                 => array( 'type' => 'erreur', 'pile' => 'x' ),
 	'liste'                    => array( 'erreur' ),
 	'plugin inconnu'           => array( 'type' => 'erreur', 'plugin' => 'woocommerce' ),
-	'source sans plugin'       => array( 'type' => 'erreur', 'source' => 'a.js' ),
-	'source plugin autre'      => array( 'type' => 'erreur', 'plugin' => 'autre', 'source' => 'a.js' ),
-	'source majuscules'        => array( 'type' => 'erreur', 'plugin' => 'ai-engine-audits', 'source' => 'Admin.js' ),
-	'source chemin'            => array( 'type' => 'erreur', 'plugin' => 'ai-engine-audits', 'source' => '../x/admin.js' ),
-	'source avec requête'      => array( 'type' => 'erreur', 'plugin' => 'ai-engine-audits', 'source' => 'admin.js?ver=1' ),
-	'source fin de ligne'      => array( 'type' => 'erreur', 'plugin' => 'ai-engine-audits', 'source' => "admin.js\n" ),
+	'source nombre'            => array( 'type' => 'erreur', 'source' => 12 ),
+	'source liste'             => array( 'type' => 'erreur', 'source' => array( 'page' ) ),
+	'source nulle'             => array( 'type' => 'erreur', 'source' => null ),
 	'ligne négative'           => array( 'type' => 'erreur', 'ligne' => -1 ),
 	'ligne trop grande'        => array( 'type' => 'erreur', 'ligne' => 1000001 ),
 	'ligne texte'              => array( 'type' => 'erreur', 'ligne' => '12' ),
@@ -147,6 +144,60 @@ foreach ( $refus as $quoi => $d ) {
 	verifie( null === $C::valider( $d ), "schéma refuse : {$quoi}" );
 }
 verifie( null !== $C::valider( array( 'type' => 'erreur', 'ecran' => str_repeat( 'a', 31 ) ) ), 'ecran 31 caractères accepté' );
+
+// 2 bis. Liste fermée de `source` (standard v0.3 R6, spec v4) : revérifiée ici, jamais crue.
+$P = '/wp-content/plugins/';
+foreach ( $C::CATEGORIES as $cat ) {
+	verifie( array( 'type' => 'erreur', 'plugin' => 'autre', 'source' => $cat ) === $C::valider( array( 'type' => 'erreur', 'plugin' => 'ai-engine-audits', 'source' => $cat, 'ligne' => 3, 'colonne' => 4 ) ), "catégorie {$cat} : gardée, plugin autre, sans position" );
+}
+$ok = array(
+	'chemin simple'        => $P . 'ai-engine-elevatio/a.js',
+	'chemin profond'       => $P . 'ai-engine-audits/assets/js/admin.min.js',
+	'module .mjs'          => $P . 'ai-engine-multilang/assets/x.mjs',
+	'majuscules du nom'    => $P . 'ai-engine-audits/assets/Admin_2.js',
+	'120 caractères'       => $P . 'ai-engine-dynamic-quick-actions/' . str_repeat( 'a', 120 - strlen( $P . 'ai-engine-dynamic-quick-actions/' ) - 3 ) . '.js',
+);
+foreach ( $ok as $quoi => $src ) {
+	$v = $C::valider( array( 'type' => 'erreur', 'source' => $src, 'ligne' => 3, 'colonne' => 4 ) );
+	verifie( is_array( $v ) && $src === ( $v['source'] ?? null ) && 3 === ( $v['ligne'] ?? null ) && 4 === ( $v['colonne'] ?? null ), "chemin gardé avec position : {$quoi}" );
+}
+verifie( 'autre' === ( $C::valider( array( 'type' => 'erreur', 'source' => '/x/ai-engine-elevatio/a.jsx' ) , '/x' )['source'] ?? null ), 'fin du motif ancrée (.jsx refusé)' );
+$jeton     = 'idtest4242';
+$reecrites = array(
+	'chemin de page avec identifiant' => '/compte/' . $jeton . '/tableau',
+	'page de plugin en .php'          => $P . 'ai-engine-elevatio/' . $jeton . '.php',
+	'URL complète'                    => 'https://site.exemple' . $P . 'ai-engine-elevatio/a.js',
+	'origine relative au schéma'      => '//site.exemple' . $P . 'ai-engine-elevatio/a.js',
+	'query'                           => $P . 'ai-engine-elevatio/a.js?' . $jeton,
+	'fragment'                        => $P . 'ai-engine-elevatio/a.js#' . $jeton,
+	'remontée ..'                     => $P . 'ai-engine-elevatio/../../../' . $jeton . '/a.js',
+	'segment caché'                   => $P . 'ai-engine-elevatio/.' . $jeton . '/a.js',
+	'segment vide //'                 => $P . 'ai-engine-elevatio//a.js',
+	'slug étranger'                   => $P . 'woocommerce/assets/' . $jeton . '.js',
+	'slug en majuscules'              => $P . 'AI-ENGINE-ELEVATIO/a.js',
+	'autre base'                      => '/' . $jeton . $P . 'ai-engine-elevatio/a.js',
+	'extension .JS'                   => $P . 'ai-engine-elevatio/a.JS',
+	'121 caractères'                  => $P . 'ai-engine-dynamic-quick-actions/' . str_repeat( 'a', 121 - strlen( $P . 'ai-engine-dynamic-quick-actions/' ) - 3 ) . '.js',
+	'fin de ligne'                    => $P . "ai-engine-elevatio/a.js\n",
+	'courriel'                        => $P . 'ai-engine-elevatio/a@' . $jeton . '.fr.js',
+	'extension navigateur'            => 'chrome-extension://' . $jeton . '/x.js',
+	'blob'                            => 'blob:https://site.exemple/' . $jeton,
+	'data'                            => 'data:text/javascript,' . $jeton,
+	'vide'                            => '',
+	'catégorie en majuscules'         => 'PAGE',
+);
+foreach ( $reecrites as $quoi => $src ) {
+	verifie( array( 'type' => 'rejet', 'plugin' => 'autre', 'source' => 'autre' ) === $C::valider( array( 'type' => 'rejet', 'plugin' => 'ai-engine-elevatio', 'source' => $src, 'ligne' => 3, 'colonne' => 4 ) ), "réécrit en autre, sans position : {$quoi}" );
+}
+$v = $C::valider( array( 'type' => 'erreur', 'plugin' => 'ai-engine-audits', 'source' => $P . 'ai-engine-elevatio/a.js' ) );
+verifie( 'ai-engine-elevatio' === ( $v['plugin'] ?? null ), 'plugin contredit par le chemin : recalculé depuis le chemin' );
+verifie( array( 'type' => 'erreur' ) === $C::valider( array( 'type' => 'erreur', 'ligne' => 3 ) ), 'sans source : position retirée (position seulement avec un chemin)' );
+$v = $C::valider( array( 'type' => 'erreur', 'source' => '/blog' . $P . 'ai-engine-elevatio/a.js' ), '/blog/wp-content/plugins' );
+verifie( '/blog' . $P . 'ai-engine-elevatio/a.js' === ( $v['source'] ?? null ), 'base d\'un site en sous-dossier' );
+verifie( 'autre' === ( $C::valider( array( 'type' => 'erreur', 'source' => $P . 'ai-engine-elevatio/a.js' ), '/blog/wp-content/plugins' )['source'] ?? null ), 'chemin hors de la base du site → autre' );
+verifie( 'autre' === ( $C::valider( array( 'type' => 'erreur', 'source' => '/a b/ai-engine-elevatio/a.js' ), '/a b' )['source'] ?? null ), 'base hors alphabet → aucun chemin gardé' );
+verifie( 'autre' === ( $C::valider( array( 'type' => 'erreur', 'source' => '/x/ai-engine-elevatio/a.js' ), '/x.' )['source'] ?? null ) && 'autre' === ( $C::valider( array( 'type' => 'erreur', 'source' => '/xy/ai-engine-elevatio/a.js' ), '/x.' )['source'] ?? null ), 'base citée littéralement (le point n\'est pas un joker)' );
+verifie( '/wp-content/plugins' === $C::base_plugins(), 'base par défaut hors WordPress' );
 
 // 3. Ligne R4.
 $l = $C::ligne( array( 'type' => 'rejet', 'plugin' => 'autre' ), 7 );
@@ -227,15 +278,25 @@ verifie( 413 === statut( $C::filtrer_avant( null, null, requete( array( 'body' =
 verifie( 415 === statut( $C::filtrer_avant( null, null, requete( array( 'ct' => '' ) ) ) ), 'filtre : sans Content-Type → 415' );
 
 raz();
-$corps = json_encode( array( 'type' => 'erreur', 'plugin' => 'ai-engine-audits', 'source' => 'admin.js', 'ligne' => 3, 'page' => 'admin', 'ecran' => 'ai-engine-elevatio-documents' ) );
+$corps = json_encode( array( 'type' => 'erreur', 'plugin' => 'ai-engine-audits', 'source' => '/wp-content/plugins/ai-engine-audits/assets/js/admin.js', 'ligne' => 3, 'page' => 'admin', 'ecran' => 'ai-engine-elevatio-documents' ) );
 $rep   = $C::recevoir( requete( array( 'body' => $corps ) ) );
 verifie( 204 === statut( $rep ) && $rep instanceof WP_REST_Response && null === $rep->get_data(), 'recevoir : 204 sans corps' );
 verifie( 1 === count( lignes() ), 'recevoir : une ligne R4' );
 $l0 = lignes()[0] ?? array();
 verifie( 'navigateur' === ( $l0['service'] ?? null ) && 'client_js_erreur' === ( $l0['code'] ?? null ), 'ligne : service navigateur, code client_js_erreur' );
-verifie( 7 === ( $l0['compte'] ?? null ) && 'admin.js' === ( $l0['source'] ?? null ) && 3 === ( $l0['ligne'] ?? null ), 'ligne : compte, source, ligne' );
+verifie( 7 === ( $l0['compte'] ?? null ) && '/wp-content/plugins/ai-engine-audits/assets/js/admin.js' === ( $l0['source'] ?? null ) && 3 === ( $l0['ligne'] ?? null ), 'ligne : compte, source (chemin non masqué par R4), ligne' );
 verifie( 'ai-engine-elevatio-documents' === ( $l0['ecran'] ?? null ), 'ligne : écran non masqué par R4' );
 verifie( ! isset( $l0['champs_refuses'] ) && ! isset( $l0['type'] ), 'ligne : aucun champ refusé, pas de type' );
+
+// Essai direct contre la route (skill v0.3, étape 4) : `source` hors liste → réécrit ; l'identifiant n'est pas journalisé.
+raz();
+foreach ( array( '/compte/' . $jeton . '/tableau', 'https://autre.exemple/' . $jeton . '.js', 'chrome-extension://' . $jeton . '/x.js', $P . 'ai-engine-elevatio/../' . $jeton . '.js' ) as $i => $src ) {
+	$rep = $C::recevoir( requete( array( 'body' => json_encode( array( 'type' => 'erreur', 'plugin' => 'ai-engine-elevatio', 'source' => $src, 'ligne' => $i, 'colonne' => 9 ) ) ) ) );
+	verifie( 204 === statut( $rep ), "recevoir : source hors liste n°{$i} → 204 (réécrit, pas refusé)" );
+}
+$brut = implode( "\n", array_map( 'json_encode', lignes() ) );
+verifie( 4 === count( lignes() ) && 0 === substr_count( $brut, $jeton ), 'recevoir : 4 lignes, identifiant de test compté 0 fois' );
+verifie( 4 === count( array_filter( lignes(), static function ( $l ): bool { return is_array( $l ) && 'autre' === ( $l['source'] ?? '' ) && 'autre' === ( $l['plugin'] ?? '' ) && ! isset( $l['ligne'] ) && ! isset( $l['colonne'] ); } ) ), 'recevoir : source autre, plugin autre, sans position' );
 
 raz();
 verifie( 400 === statut( $C::recevoir( requete( array( 'body' => '{"type":"erreur","message":"secret"}' ) ) ) ) && array() === lignes(), 'recevoir : clé inconnue → 400, rien journalisé' );
@@ -270,7 +331,7 @@ verifie( 1 === count( lignes() ) && 'client_js_debit_depasse' === ( $l0['code'] 
 
 // Volume au pire : la ligne la plus longue que le schéma permet tient en 512 octets.
 raz();
-$long = json_encode( array( 'type' => 'erreur', 'plugin' => 'ai-engine-dynamic-quick-actions', 'source' => str_repeat( 'a', 77 ) . '.js', 'ligne' => 1000000, 'colonne' => 1000000, 'type_erreur' => 'AggregateError', 'page' => 'public', 'ecran' => str_repeat( 'e', 31 ) ) );
+$long = json_encode( array( 'type' => 'erreur', 'plugin' => 'ai-engine-dynamic-quick-actions', 'source' => $ok['120 caractères'], 'ligne' => 1000000, 'colonne' => 1000000, 'type_erreur' => 'AggregateError', 'page' => 'public', 'ecran' => str_repeat( 'e', 31 ) ) );
 $GLOBALS['r6_utilisateur'] = PHP_INT_MAX;
 $C::recevoir( requete( array( 'body' => $long ) ) );
 $GLOBALS['r6_utilisateur'] = 7;

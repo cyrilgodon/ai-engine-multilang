@@ -9,9 +9,10 @@ var R6 = require(chemin);
 var echecs = 0, n = 0;
 function verifie(ok, quoi) { n++; if (!ok) { echecs++; console.log('[KO] ' + quoi); } }
 
-var W = { nom: 'fenetre' };
-var B = 'https://site.exemple/wp-content/plugins/';
-var CFG = { url: '/wp-json/elevatio-r6/v1/journal-client', nonce: 'n1', page: 'admin', ecran: 'ai-engine-elevatio-documents', plugins: ['ai-engine-elevatio', 'ai-engine-audits'] };
+var W = { nom: 'fenetre', location: { href: 'https://site.exemple/wp-admin/admin.php?page=documents', origin: 'https://site.exemple' } };
+var P = '/wp-content/plugins/';
+var B = 'https://site.exemple' + P;
+var CFG = { url: '/wp-json/elevatio-r6/v1/journal-client', nonce: 'n1', page: 'admin', ecran: 'ai-engine-elevatio-documents', plugins: ['ai-engine-elevatio', 'ai-engine-audits'], base: '/wp-content/plugins' };
 
 function banc(statut, entete) {
 	var envois = [];
@@ -32,12 +33,12 @@ function erreurEv(fichier, ligne, colonne, err) {
 	// 1. Erreur dans un de nos plugins : description fermée, rien d'autre.
 	var b = banc();
 	var err = new TypeError('valeur du client');
-	b.filet.surErreur(erreurEv(B + 'ai-engine-audits/assets/js/Admin.JS?ver=1.2', 12, 34, err));
+	b.filet.surErreur(erreurEv(B + 'ai-engine-audits/assets/js/admin.js?ver=1.2#x', 12, 34, err));
 	verifie(b.envois.length === 1, 'une erreur → un envoi');
 	var e = b.envois[0] || { corps: {}, opts: { headers: {} } };
-	var attendu = { type: 'erreur', plugin: 'ai-engine-audits', source: 'admin.js', ligne: 12, colonne: 34, type_erreur: 'TypeError', page: 'admin', ecran: 'ai-engine-elevatio-documents' };
-	verifie(JSON.stringify(e.corps) === JSON.stringify(attendu), 'corps exact (source normalisée en minuscules, sans ?ver)');
-	verifie(e.opts.body.indexOf('secret') < 0 && e.opts.body.indexOf('valeur du client') < 0 && e.opts.body.indexOf('http') < 0, 'ni message, ni URL dans le corps');
+	var attendu = { type: 'erreur', plugin: 'ai-engine-audits', source: P + 'ai-engine-audits/assets/js/admin.js', ligne: 12, colonne: 34, type_erreur: 'TypeError', page: 'admin', ecran: 'ai-engine-elevatio-documents' };
+	verifie(JSON.stringify(e.corps) === JSON.stringify(attendu), 'corps exact (chemin seul : ni schéma, ni hôte, ni ?ver, ni fragment)');
+	verifie(e.opts.body.indexOf('secret') < 0 && e.opts.body.indexOf('valeur du client') < 0 && e.opts.body.indexOf('http') < 0 && e.opts.body.indexOf('site.exemple') < 0, 'ni message, ni URL, ni hôte dans le corps');
 	verifie(e.opts.method === 'POST' && e.opts.keepalive === true && e.opts.credentials === 'same-origin', 'POST keepalive same-origin');
 	verifie(e.opts.headers['Content-Type'] === 'application/json' && e.opts.headers['X-WP-Nonce'] === 'n1', 'en-têtes JSON et nonce');
 	verifie(e.opts.body.length <= 1024, 'corps sous 1024 octets');
@@ -48,15 +49,15 @@ function erreurEv(fichier, ligne, colonne, err) {
 	for (var i = 0; i < 10; i++) { b.filet.surErreur(erreurEv(B + 'ai-engine-audits/assets/js/admin.js', 100 + i, 1, err)); }
 	verifie(b.envois.length === 5, 'plafond de 5 envois par page');
 
-	// 3. Script tiers : plugin autre, ni source ni ligne.
+	// 3. Script d'un autre plugin (même origine) : source autre, sans position.
 	b = banc();
 	b.filet.surErreur(erreurEv(B + 'woocommerce/assets/js/cart.js', 5, 6, new Error('x')));
-	verifie(JSON.stringify(b.envois[0].corps) === JSON.stringify({ type: 'erreur', plugin: 'autre', type_erreur: 'Error', page: 'admin', ecran: 'ai-engine-elevatio-documents' }), 'tiers : plugin autre, sans source ni position');
+	verifie(JSON.stringify(b.envois[0].corps) === JSON.stringify({ type: 'erreur', plugin: 'autre', source: 'autre', type_erreur: 'Error', page: 'admin', ecran: 'ai-engine-elevatio-documents' }), 'autre plugin : source autre, sans position');
 	b.filet.surErreur(erreurEv(B + 'jetpack/x.js', 9, 9, new Error('y')));
 	verifie(b.envois.length === 1, 'tiers : une seule signature « autre » par page');
 	b = banc();
 	b.filet.surErreur({ target: W, filename: '', lineno: 0, colno: 0, message: 'Script error.', error: null });
-	verifie(b.envois.length === 1 && JSON.stringify(b.envois[0].corps) === JSON.stringify({ type: 'erreur', plugin: 'autre', page: 'admin', ecran: 'ai-engine-elevatio-documents' }), 'Script error. cross-origin : envoi minimal, sans type_erreur');
+	verifie(b.envois.length === 1 && JSON.stringify(b.envois[0].corps) === JSON.stringify({ type: 'erreur', plugin: 'autre', source: 'autre', page: 'admin', ecran: 'ai-engine-elevatio-documents' }), 'Script error. cross-origin : envoi minimal, sans type_erreur');
 
 	// 4. Normalisation des nombres et types d'erreur.
 	b = banc();
@@ -76,10 +77,10 @@ function erreurEv(fichier, ligne, colonne, err) {
 	var rej = new RangeError('donnée');
 	rej.stack = 'RangeError: donnée\n    at f (' + B + 'ai-engine-elevatio/assets/js/chat.js?ver=2:40:7)\n    at g (' + B + 'autre/z.js:1:1)';
 	b.filet.surRejet({ reason: rej });
-	verifie(JSON.stringify(b.envois[0].corps) === JSON.stringify({ type: 'rejet', plugin: 'ai-engine-elevatio', source: 'chat.js', ligne: 40, colonne: 7, type_erreur: 'RangeError', page: 'admin', ecran: 'ai-engine-elevatio-documents' }), 'rejet situé par le premier cadre');
+	verifie(JSON.stringify(b.envois[0].corps) === JSON.stringify({ type: 'rejet', plugin: 'ai-engine-elevatio', source: P + 'ai-engine-elevatio/assets/js/chat.js', ligne: 40, colonne: 7, type_erreur: 'RangeError', page: 'admin', ecran: 'ai-engine-elevatio-documents' }), 'rejet situé par le premier cadre');
 	verifie(b.envois[0].opts.body.indexOf('donnée') < 0 && b.envois[0].opts.body.indexOf('at f') < 0, 'rejet : ni message ni pile');
 	b.filet.surRejet({ reason: 'chaîne libre' });
-	verifie(b.envois.length === 2 && JSON.stringify(b.envois[1].corps) === JSON.stringify({ type: 'rejet', plugin: 'autre', page: 'admin', ecran: 'ai-engine-elevatio-documents' }), 'rejet d\'une chaîne : rien de la chaîne');
+	verifie(b.envois.length === 2 && JSON.stringify(b.envois[1].corps) === JSON.stringify({ type: 'rejet', plugin: 'autre', source: 'autre', page: 'admin', ecran: 'ai-engine-elevatio-documents' }), 'rejet d\'une chaîne : rien de la chaîne');
 
 	// 7. Silence après 403, nonce frais repris.
 	b = banc(403);
@@ -110,6 +111,62 @@ function erreurEv(fichier, ligne, colonne, err) {
 	var appelsSansUrl = 0;
 	R6.creer(W, { plugins: [] }, function () { appelsSansUrl++; return Promise.resolve({}); }).surErreur(erreurEv('', 0, 0, null));
 	verifie(appelsSansUrl === 0, 'sans url configurée : aucun envoi');
+
+	// 9 bis. Liste fermée de source (standard v0.3 R6, spec v4).
+	var JETON = 'idtest4242';
+	function un(fichier, ligne, w, cfg) {
+		var corps = null, brut = '';
+		R6.creer(w || W, cfg || CFG, function (u, o) { brut = o.body; corps = JSON.parse(o.body); return Promise.resolve({ status: 204 }); })
+			.surErreur({ target: w || W, filename: fichier, lineno: ligne, colno: 3, error: new Error('x') });
+		return { corps: corps || {}, brut: brut };
+	}
+	function categorie(fichier, attendue, quoi) {
+		var r = un(fichier, 7);
+		verifie(r.corps.source === attendue && r.corps.plugin === 'autre' && r.corps.ligne === undefined && r.corps.colonne === undefined && r.brut.indexOf(JETON) < 0, quoi + ' → ' + attendue + ', sans position ni identifiant');
+	}
+	var pg = un('https://site.exemple/compte/' + JETON + '/tableau?onglet=' + JETON, 5);
+	verifie(pg.corps.source === 'page' && pg.corps.ligne === undefined && pg.brut.split(JETON).length - 1 === 0, 'script en ligne, chemin de page avec identifiant → page, identifiant compté 0 fois');
+	categorie('https://site.exemple/wp-admin/admin.php', 'page', 'page d\'admin');
+	categorie(B + 'ai-engine-elevatio/' + JETON + '.php', 'page', 'page PHP sous un plugin');
+	categorie('blob:https://site.exemple/' + JETON, 'blob', 'blob');
+	categorie('data:text/javascript,' + JETON, 'data', 'data');
+	categorie('chrome-extension://' + JETON + '/x.js', 'extension', 'extension Chrome');
+	categorie('moz-extension://' + JETON + '/x.js', 'extension', 'extension Firefox');
+	categorie('https://cdn.' + JETON + '.exemple' + P + 'ai-engine-elevatio/a.js', 'tiers', 'même chemin, autre origine');
+	categorie('//cdn.' + JETON + '.exemple' + P + 'ai-engine-elevatio/a.js', 'tiers', 'autre origine relative au schéma');
+	categorie('http://site.exemple' + P + 'ai-engine-elevatio/a.js', 'tiers', 'même hôte en http (autre origine)');
+	categorie('https://site.exemple/wp-includes/js/' + JETON + '.js', 'autre', 'script du cœur');
+	categorie(B + 'ai-engine-elevatio/../../../' + JETON + '/a.js', 'autre', 'remontée .. normalisée hors des plugins');
+	categorie(B + 'ai-engine-elevatio/.' + JETON + '/a.js', 'autre', 'segment caché');
+	categorie(B + 'ai-engine-elevatio/' + 'a'.repeat(120) + '.js', 'autre', 'chemin de plus de 120 caractères');
+	categorie(B + 'ai-engine-elevatio/' + JETON + '.JS', 'autre', 'extension .JS');
+	categorie('javascript:' + JETON, 'autre', 'schéma javascript:');
+	categorie('ht tp://' + JETON, 'page', 'URL illisible résolue comme chemin relatif de page');
+	var mjs = un(B + 'ai-engine-elevatio/assets/x.mjs', 8);
+	verifie(mjs.corps.source === P + 'ai-engine-elevatio/assets/x.mjs' && mjs.corps.ligne === 8, 'module .mjs de nos plugins : chemin et position');
+	var rel = un(P + 'ai-engine-audits/a.js', 9);
+	verifie(rel.corps.source === P + 'ai-engine-audits/a.js' && rel.corps.plugin === 'ai-engine-audits', 'URL relative résolue sur la page');
+	var sansBase = un(B + 'ai-engine-elevatio/a.js', 9, W, { url: '/r', plugins: ['ai-engine-elevatio'] });
+	verifie(sansBase.corps.source === 'autre' && sansBase.corps.ligne === undefined, 'sans base configurée : aucun chemin gardé');
+	var baseFausse = un(B + 'ai-engine-elevatio/a.js', 9, W, { url: '/r', plugins: ['ai-engine-elevatio'], base: '/wp-content/plugins/(.*)' });
+	verifie(baseFausse.corps.source === 'autre', 'base hors alphabet : ignorée');
+	var alternance = un('https://site.exemple/ai-engine-elevatio/' + JETON + '/a.js', 9, W, { url: '/r', plugins: ['ai-engine-elevatio'], base: '/x|' });
+	verifie(alternance.corps.source === 'autre' && alternance.brut.indexOf(JETON) < 0, 'base avec alternance regex : ignorée, identifiant compté 0 fois');
+	var point = un('https://site.exemple/xzy/plugins/ai-engine-elevatio/a.js', 9, W, { url: '/r', plugins: ['ai-engine-elevatio'], base: '/x.y/plugins' });
+	verifie(point.corps.source === 'autre', 'le point de la base est littéral');
+	var long121 = un(B + 'ai-engine-elevatio/' + 'a'.repeat(121 - (P + 'ai-engine-elevatio/').length - 3) + '.js', 9);
+	verifie(long121.corps.source === 'autre' && (P + 'ai-engine-elevatio/' + 'a'.repeat(121 - (P + 'ai-engine-elevatio/').length - 3) + '.js').length === 121, 'chemin de 121 caractères → autre');
+	var long120 = un(B + 'ai-engine-elevatio/' + 'a'.repeat(120 - (P + 'ai-engine-elevatio/').length - 3) + '.js', 9);
+	verifie(long120.corps.source.length === 120, 'chemin de 120 caractères gardé');
+	var sousDossier = un('https://site.exemple/blog' + P + 'ai-engine-elevatio/a.js', 9, W, { url: '/r', plugins: ['ai-engine-elevatio'], base: '/blog/wp-content/plugins' });
+	verifie(sousDossier.corps.source === '/blog' + P + 'ai-engine-elevatio/a.js', 'site en sous-dossier');
+	var sansLoc = un(B + 'ai-engine-elevatio/a.js', 9, { nom: 'sans location' });
+	verifie(sansLoc.corps.source === 'autre', 'fenêtre sans location : autre, sans lever');
+	var bx = banc();
+	var rx = new TypeError('x');
+	rx.stack = 'TypeError: x\n    at f (chrome-extension://' + JETON + '/c.js:3:4)';
+	bx.filet.surRejet({ reason: rx });
+	verifie(bx.envois[0] && bx.envois[0].corps.source === 'extension' && bx.envois[0].opts.body.indexOf(JETON) < 0, 'rejet venu d\'une extension (par la pile) → extension');
 
 	// 10. messageAjax.
 	var M = R6.messageAjax;

@@ -2,21 +2,25 @@
  * Filet navigateur R6 commun aux plugins AI Engine (ai-engine-tools#17, lot L6a).
  *
  * Une erreur JS non attrapée (window error, unhandledrejection) envoie une description FERMÉE
- * (type, plugin, fichier, ligne, colonne, type d'erreur, page, écran) à la route
+ * (type, plugin, source, ligne, colonne, type d'erreur, page, écran) à la route
  * POST /wp-json/elevatio-r6/v1/journal-client. Jamais de message, de pile, d'URL ni de contenu.
+ * `source` = liste fermée (standard v0.3 R6) : chemin seul d'un fichier .js de nos plugins sur la
+ * même origine, sinon une catégorie (page, extension, blob, data, tiers, autre), sans position.
  * Au plus 5 envois par page, une fois par signature ; muet après 401/403/429 ; ne boucle jamais.
  * Expose window.ElevatioR6.messageAjax(xhr, defaut) : message du serveur (admin-ajax ou REST),
  * sinon le texte par défaut.
  *
  * COPIE IDENTIQUE dans chaque plugin (source canonique : ai-engine-elevatio-project,
  * ai-engine-elevatio/assets/js/erreurs-r6.js). Handle unique : elevatio-erreurs-r6.
- * Configuration : window.ElevatioR6Config { url, nonce, page, ecran, plugins }, posée par le serveur.
+ * Configuration : window.ElevatioR6Config { url, nonce, page, ecran, plugins, base }, posée par le serveur.
  */
 (function (racine) {
 	'use strict';
 
 	var MAX_ENVOIS = 5;
 	var MAX_NOMBRE = 1000000;
+	var MAX_SOURCE = 120;
+	var SEGMENT = '[A-Za-z0-9_-][A-Za-z0-9._-]*';
 	var TYPES = ['Error', 'TypeError', 'ReferenceError', 'SyntaxError', 'RangeError', 'URIError', 'EvalError', 'AggregateError', 'DOMException'];
 
 	function messageAjax(xhr, defaut) {
@@ -34,10 +38,25 @@
 		var nonce = typeof cfg.nonce === 'string' ? cfg.nonce : '';
 		var plugins = Array.isArray(cfg.plugins) ? cfg.plugins : [];
 
-		function pluginDe(url) {
-			var m = /\/plugins\/([A-Za-z0-9_-]+)\//.exec(String(url || ''));
-			var slug = m ? m[1].toLowerCase() : '';
-			return plugins.indexOf(slug) >= 0 ? slug : null;
+		var base = typeof cfg.base === 'string' && /^(\/[A-Za-z0-9._-]+)*$/.test(cfg.base) ? cfg.base : null;
+		var motif = base === null ? null : new RegExp('^' + base.replace(/\./g, '\\.') + '/([a-z0-9_-]+)/(?:' + SEGMENT + '/)*' + SEGMENT + '\\.m?js$');
+
+		// Liste fermée (standard v0.3 R6) : le chemin d'un fichier de nos plugins, ou une catégorie.
+		function classer(url) {
+			var s = String(url || '');
+			if (!s) { return { source: 'autre' }; }
+			if (/^blob:/i.test(s)) { return { source: 'blob' }; }
+			if (/^data:/i.test(s)) { return { source: 'data' }; }
+			if (/^[a-z-]*extension:/i.test(s)) { return { source: 'extension' }; }
+			var u;
+			try { u = new URL(s, w.location.href); } catch { return { source: 'autre' }; }
+			if (u.protocol !== 'http:' && u.protocol !== 'https:') { return { source: 'autre' }; }
+			if (u.origin !== w.location.origin) { return { source: 'tiers' }; }
+			var m = motif ? motif.exec(u.pathname) : null;
+			if (m && plugins.indexOf(m[1]) >= 0 && u.pathname.length <= MAX_SOURCE) {
+				return { source: u.pathname, plugin: m[1], position: true };
+			}
+			return { source: /\.m?js$/i.test(u.pathname) ? 'autre' : 'page' };
 		}
 
 		function nombre(n) {
@@ -46,26 +65,19 @@
 			return Math.min(Math.floor(n), MAX_NOMBRE);
 		}
 
-		function nomFichier(url) {
-			var s = String(url || '').split(/[?#]/)[0];
-			s = s.substring(s.lastIndexOf('/') + 1).toLowerCase();
-			return /^[a-z0-9._-]{1,80}\.js$/.test(s) ? s : undefined;
-		}
-
 		// Premier cadre « fichier.js:ligne:colonne » d'une pile : sert à situer, ne part jamais.
 		function cadre(err) {
 			var pile = err && typeof err.stack === 'string' ? err.stack : '';
-			var m = /((?:https?:)?\/\/[^\s()]+?\.js)(?:\?[^\s():]*)?:(\d+):(\d+)/.exec(pile);
+			var m = /((?:[a-z][a-z0-9+.-]*:)?\/\/[^\s()]+?\.js)(?:\?[^\s():]*)?:(\d+):(\d+)/.exec(pile);
 			return m ? { fichier: m[1], ligne: m[2], colonne: m[3] } : {};
 		}
 
 		function evenement(type, fichier, ligne, colonne, err) {
 			var ev = { type: type };
-			var slug = pluginDe(fichier);
-			ev.plugin = slug || 'autre';
-			if (slug) {
-				var src = nomFichier(fichier);
-				if (src) { ev.source = src; }
+			var cl = classer(fichier);
+			ev.plugin = cl.plugin || 'autre';
+			ev.source = cl.source;
+			if (cl.position) {
 				var l = nombre(ligne);
 				var c = nombre(colonne);
 				if (l !== undefined) { ev.ligne = l; }

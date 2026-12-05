@@ -8,6 +8,8 @@
  * Spec : ai-engine-tools docs/spec-l6-erreurs-navigateur-17.md (v2). Ordre WordPress : nonce
  * (403), puis rest_pre_dispatch (nos 403/413/415/400 ici, AVANT le décodage JSON), puis
  * permission (401), puis callback (schéma 400, débit 429, 204).
+ * Standard v0.3, R6 (spec v4) : `source` passe une liste fermée, revérifiée ici. Seul le chemin
+ * d'un fichier .js de nos plugins est gardé ; tout le reste devient une catégorie, sans position.
  *
  * Usage, dans le fichier principal du plugin, après class-journal-r4.php :
  *   require_once __DIR__ . '/includes/class-collecte-r6.php';
@@ -31,6 +33,8 @@ if ( ! class_exists( 'Elevatio_Collecte_R6_V1', false ) ) {
 		const MAX_SITE   = 120;
 		const MAX_JOUR   = 1000;
 		const MAX_NOMBRE = 1000000;
+		const MAX_SOURCE = 120;
+		const BASE_DEFAUT = '/wp-content/plugins';
 		const CAPACITE   = 'edit_posts';
 		const DUREE_MIN  = 120;
 		const DUREE_JOUR = 172800;
@@ -41,6 +45,8 @@ if ( ! class_exists( 'Elevatio_Collecte_R6_V1', false ) ) {
 		const PLUGINS      = array( 'ai-engine-elevatio', 'ai-engine-audits', 'ai-engine-dynamic-quick-actions', 'ai-engine-multilang', 'ai-engine-message-reactions' );
 		const TYPES_ERREUR = array( 'Error', 'TypeError', 'ReferenceError', 'SyntaxError', 'RangeError', 'URIError', 'EvalError', 'AggregateError', 'DOMException', 'autre' );
 		const CLES         = array( 'type', 'plugin', 'source', 'ligne', 'colonne', 'type_erreur', 'page', 'ecran' );
+		/** Catégories de `source` quand ce n'est pas un fichier de nos plugins (standard v0.3, R6). */
+		const CATEGORIES = array( 'page', 'extension', 'blob', 'data', 'tiers', 'autre' );
 
 		/** @var bool */
 		private static $branche = false;
@@ -166,7 +172,7 @@ if ( ! class_exists( 'Elevatio_Collecte_R6_V1', false ) ) {
 		public static function recevoir( $requete ) {
 			try {
 				$donnees = json_decode( (string) $requete->get_body(), true, 4 );
-				$champs  = is_array( $donnees ) ? self::valider( $donnees ) : null;
+				$champs  = is_array( $donnees ) ? self::valider( $donnees, self::base_plugins() ) : null;
 				if ( null === $champs ) {
 					return self::refus( 400, 'r6_schema' );
 				}
@@ -208,6 +214,7 @@ if ( ! class_exists( 'Elevatio_Collecte_R6_V1', false ) ) {
 				'page'    => is_admin() ? 'admin' : 'public',
 				'ecran'   => $ecran,
 				'plugins' => self::PLUGINS,
+				'base'    => self::base_plugins(),
 			);
 			// En tête de page : le filet doit écouter avant que les autres scripts ne s'exécutent.
 			wp_enqueue_script( self::HANDLE, self::$url_js, array(), self::$version, false );
@@ -250,11 +257,14 @@ if ( ! class_exists( 'Elevatio_Collecte_R6_V1', false ) ) {
 
 		/**
 		 * Schéma strict : clé inconnue, `type` absent ou valeur hors alphabet ⇒ null (400).
+		 * `source` (texte) n'est jamais refusé mais classé : un chemin conforme est gardé et fixe
+		 * `plugin` ; sinon catégorie, `plugin` = autre, `ligne` et `colonne` retirées.
 		 *
 		 * @param array<mixed> $d
+		 * @param string       $base Chemin de plugins_url(), sans « / » final.
 		 * @return array<string, int|string>|null
 		 */
-		public static function valider( array $d ): ?array {
+		public static function valider( array $d, string $base = self::BASE_DEFAUT ): ?array {
 			foreach ( array_keys( $d ) as $cle ) {
 				if ( ! is_string( $cle ) || ! in_array( $cle, self::CLES, true ) ) {
 					return null;
@@ -270,20 +280,24 @@ if ( ! class_exists( 'Elevatio_Collecte_R6_V1', false ) ) {
 				}
 				$sortie['plugin'] = $d['plugin'];
 			}
+			$position = false;
 			if ( array_key_exists( 'source', $d ) ) {
-				// Le nom d'un script tiers ne s'écrit pas : `source` exige un de nos plugins.
-				if ( ! isset( $sortie['plugin'] ) || 'autre' === $sortie['plugin']
-					|| ! is_string( $d['source'] ) || 1 !== preg_match( '/^[a-z0-9._-]{1,80}\.js$/D', $d['source'] ) ) {
+				if ( ! is_string( $d['source'] ) ) {
 					return null;
 				}
-				$sortie['source'] = $d['source'];
+				$classe           = self::classer_source( $d['source'], $base );
+				$sortie['plugin'] = $classe['plugin'];
+				$sortie['source'] = $classe['source'];
+				$position         = $classe['position'];
 			}
 			foreach ( array( 'ligne', 'colonne' ) as $cle ) {
 				if ( array_key_exists( $cle, $d ) ) {
 					if ( ! is_int( $d[ $cle ] ) || $d[ $cle ] < 0 || $d[ $cle ] > self::MAX_NOMBRE ) {
 						return null;
 					}
-					$sortie[ $cle ] = $d[ $cle ];
+					if ( $position ) {
+						$sortie[ $cle ] = $d[ $cle ];
+					}
 				}
 			}
 			if ( array_key_exists( 'type_erreur', $d ) ) {
@@ -359,6 +373,37 @@ if ( ! class_exists( 'Elevatio_Collecte_R6_V1', false ) ) {
 				$ecrire( $cle_a, 1, $duree );
 			}
 			return array( 'etat' => $etat, 'alerte' => $alerte );
+		}
+
+		/**
+		 * Liste fermée de `source` (standard v0.3, R6), revérifiée au serveur : le navigateur n'est pas fiable.
+		 * Gardé tel quel : chemin seul `<base>/<slug de nos plugins>/<segments>.js|.mjs`, 120 caractères au
+		 * plus, segments sans « . » initial (ni `..`, ni fichier caché) et non vides (ni `//`). Une catégorie
+		 * reste elle-même ; tout le reste est réécrit en `autre`. Position seulement pour un chemin.
+		 *
+		 * @return array{source:string, plugin:string, position:bool}
+		 */
+		public static function classer_source( string $source, string $base ): array {
+			if ( in_array( $source, self::CATEGORIES, true ) ) {
+				return array( 'source' => $source, 'plugin' => 'autre', 'position' => false );
+			}
+			$segment = '[A-Za-z0-9_-][A-Za-z0-9._-]*';
+			if ( strlen( $source ) <= self::MAX_SOURCE
+				&& 1 === preg_match( '#^(/[A-Za-z0-9._-]+)*$#D', $base )
+				&& 1 === preg_match( '#^' . preg_quote( $base, '#' ) . '/([a-z0-9_-]+)/(?:' . $segment . '/)*' . $segment . '\.m?js$#D', $source, $m )
+				&& in_array( $m[1], self::PLUGINS, true ) ) {
+				return array( 'source' => $source, 'plugin' => $m[1], 'position' => true );
+			}
+			return array( 'source' => 'autre', 'plugin' => 'autre', 'position' => false );
+		}
+
+		/** Chemin de plugins_url() sans « / » final (motif de `source`), défaut WordPress hors WordPress. */
+		public static function base_plugins(): string {
+			if ( ! function_exists( 'plugins_url' ) || ! function_exists( 'wp_parse_url' ) ) {
+				return self::BASE_DEFAUT;
+			}
+			$chemin = wp_parse_url( (string) plugins_url(), PHP_URL_PATH );
+			return is_string( $chemin ) ? rtrim( $chemin, '/' ) : '';
 		}
 
 		/** Origine normalisée « schéma://hôte[:port] » (port par défaut omis), '' si illisible. */
