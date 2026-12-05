@@ -85,10 +85,8 @@ class EAI_ML_UI_Translator {
 
 		// Parser le data-params avec une regex PROPRE
 		if ( ! preg_match( "/data-params='([^']+)'/", $output, $matches ) ) {
-			if ( defined( 'WP_DEBUG' ) && WP_DEBUG ) {
-				// Repli : chatbot affiché sans traduction de l'interface.
-				Elevatio_Journal_R4_V1::pour( 'ai-engine-multilang' )->avertissement( 'ui_params_absents', __METHOD__ );
-			}
+			// Repli : chatbot affiché sans traduction de l'interface (une ligne par heure, L6 #17).
+			eai_ml_avertir_borne( 'ui_params_absents', __METHOD__ );
 			return $output;
 		}
 
