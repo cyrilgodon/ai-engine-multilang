@@ -190,11 +190,19 @@ function main() {
 
 	switch (mode) {
 		case '--dev':
-			config.files.forEach((file) => buildDev(file));
-			break;
-
 		case '--prod':
-			config.files.forEach((file) => buildProd(file));
+			// R2 (ai-engine-tools#17) : chaque build est attendu, un échec donne un code de sortie non nul
+			(async () => {
+				const builder = mode === '--dev' ? buildDev : buildProd;
+				for (const file of config.files) {
+					try {
+						await builder(file);
+					} catch (err) {
+						log.error(`code=build_echec_fichier fichier=${file}`);
+						process.exitCode = 1;
+					}
+				}
+			})();
 			break;
 
 		case '--all':
@@ -225,6 +233,16 @@ Modes:
 			process.exit(1);
 	}
 }
+
+// Filet de dernier recours R3 (ai-engine-tools#17) : rien ne s'échappe sans trace ni code de sortie
+process.on('unhandledRejection', (raison) => {
+	console.error('[build] code=build_promesse_non_geree', raison instanceof Error ? raison.stack : String(raison));
+	process.exit(1);
+});
+process.on('uncaughtException', (erreur) => {
+	console.error('[build] code=build_exception_non_geree', erreur && erreur.stack ? erreur.stack : String(erreur));
+	process.exit(1);
+});
 
 // Lancer le build
 main();

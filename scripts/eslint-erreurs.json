@@ -1,0 +1,10 @@
+{
+	"root": true,
+	"parserOptions": { "ecmaVersion": 2020, "sourceType": "script" },
+	"env": { "browser": true, "node": true, "jquery": true, "es6": true },
+	"rules": {
+		"no-empty": ["error", { "allowEmptyCatch": false }],
+		"no-unused-vars": ["error", { "vars": "local", "args": "none", "caughtErrors": "all" }],
+		"prefer-promise-reject-errors": "error"
+	}
+}

@@ -1,0 +1,17 @@
+{
+    "name": "elevatio/outils-phpstan",
+    "description": "Outillage de contrôle statique R7 (standard gestion des erreurs, ai-engine-tools#17). Hors plugin, jamais embarqué.",
+    "type": "project",
+    "license": "proprietary",
+    "require": {
+        "php": ">=8.1"
+    },
+    "require-dev": {
+        "phpstan/phpstan": "^2",
+        "szepeviktor/phpstan-wordpress": "^2"
+    },
+    "config": {
+        "allow-plugins": {},
+        "sort-packages": true
+    }
+}
