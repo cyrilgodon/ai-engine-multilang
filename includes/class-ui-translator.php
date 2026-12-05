@@ -65,15 +65,6 @@ class EAI_ML_UI_Translator {
 		// Intercepter le HTML retourné par le shortcode [mwai_chatbot]
 		// pour modifier le JSON dans data-params (approche propre : parse JSON, modifie, réencode)
 		add_filter( 'do_shortcode_tag', array( $this, 'intercept_chatbot_html' ), 10, 4 );
-
-		// Log d'initialisation
-		if ( defined( 'WP_DEBUG' ) && WP_DEBUG ) {
-			error_log( sprintf(
-				'[AI Engine Multilang v%s] UI Translator: Initialized (Lang: %s)',
-				EAI_ML_VERSION,
-				$this->current_lang
-			) );
-		}
 	}
 
 	/**
@@ -94,19 +85,17 @@ class EAI_ML_UI_Translator {
 
 		// Parser le data-params avec une regex PROPRE
 		if ( ! preg_match( "/data-params='([^']+)'/", $output, $matches ) ) {
-			if ( defined( 'WP_DEBUG' ) && WP_DEBUG ) {
-				error_log( '[AI Engine Multilang] UI Translator: No data-params found in chatbot HTML' );
-			}
+			// Repli : chatbot affiché sans traduction de l'interface (une ligne par heure, L6 #17).
+			eai_ml_avertir_borne( 'ui_params_absents', __METHOD__ );
 			return $output;
 		}
 
 		// Décoder le JSON
 		$json_encoded = $matches[1];
-		$params = json_decode( html_entity_decode( $json_encoded ), true );
+		$params = Elevatio_Journal_R4_V1::pour( 'ai-engine-multilang' )->json_tableau( html_entity_decode( $json_encoded ), __METHOD__, 'ui_params_json_invalide' );
 
-		if ( ! $params ) {
-			error_log( '[AI Engine Multilang] UI Translator ERROR: Failed to decode data-params JSON' );
-			return $output;
+		if ( empty( $params ) ) {
+			return $output; // Repli : chatbot affiché sans traduction de l'interface (JSON invalide déjà journalisé).
 		}
 
 		// Clés des textes UI à traduire (en camelCase car déjà converties par AI Engine)
@@ -121,27 +110,15 @@ class EAI_ML_UI_Translator {
 			'popupTitle'
 		];
 
-		$translated_count = 0;
 		foreach ( $ui_text_keys as $key ) {
 			if ( isset( $params[ $key ] ) && ! empty( $params[ $key ] ) ) {
 				$original = $params[ $key ];
 				$translated = $this->parse_multilang_text( $original, $this->current_lang );
-				
+
 				if ( $translated !== $original ) {
 					$params[ $key ] = $translated;
-					$translated_count++;
 				}
 			}
-		}
-
-		// Log résumé uniquement si WP_DEBUG
-		if ( defined( 'WP_DEBUG' ) && WP_DEBUG && $translated_count > 0 ) {
-			error_log( sprintf(
-				'[AI Engine Multilang v%s] UI Translator: Translated %d UI texts (lang: %s)',
-				EAI_ML_VERSION,
-				$translated_count,
-				$this->current_lang
-			) );
 		}
 
 		// Ré-encoder le JSON et remplacer dans le HTML
@@ -277,9 +254,6 @@ class EAI_ML_UI_Translator {
 			'userName',
 		);
 
-		$translated_count = 0;
-		$default_applied = 0;
-
 		// Parser chaque champ s'il contient des tags multilingues
 		foreach ( $translatable_fields as $field ) {
 			if ( isset( $params[ $field ] ) && is_string( $params[ $field ] ) ) {
@@ -292,26 +266,13 @@ class EAI_ML_UI_Translator {
 					// Ne remplacer que si on a extrait quelque chose de différent
 					if ( $parsed !== $original ) {
 						$params[ $field ] = $parsed;
-						$translated_count++;
 					}
 				} elseif ( isset( $default_translations[ $field ][ $lang ] ) && 'fr' !== $lang ) {
 					// Si pas de tags ET qu'une traduction par défaut existe ET que la langue n'est pas FR
 					// appliquer la traduction par défaut
 					$params[ $field ] = $default_translations[ $field ][ $lang ];
-					$default_applied++;
 				}
 			}
-		}
-
-		// Log des traductions appliquées
-		if ( defined( 'WP_DEBUG' ) && WP_DEBUG ) {
-			error_log( sprintf(
-				'[AI Engine Multilang v%s] UI Translator: Parsed %d multilang texts, applied %d defaults for lang "%s"',
-				EAI_ML_VERSION,
-				$translated_count,
-				$default_applied,
-				$lang
-			) );
 		}
 
 		return $params;

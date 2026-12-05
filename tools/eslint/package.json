@@ -1,0 +1,8 @@
+{
+  "name": "verif-erreurs-eslint",
+  "private": true,
+  "description": "ESLint en version exacte pour scripts/verif-erreurs.sh (contrôle R7, ai-engine-tools#17)",
+  "devDependencies": {
+    "eslint": "8.57.1"
+  }
+}

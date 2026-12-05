@@ -56,14 +56,6 @@ class EAI_ML_Conversation_Handler {
 	 */
 	public function init() {
 		add_action( 'wp_enqueue_scripts', array( $this, 'enqueue_scripts' ), 100 );
-
-		// Log d'initialisation
-		if ( defined( 'WP_DEBUG' ) && WP_DEBUG ) {
-			error_log( sprintf(
-				'[AI Engine Multilang v%s] Conversation Handler: Initialized',
-				EAI_ML_VERSION
-			) );
-		}
 	}
 
 	/**
@@ -86,13 +78,8 @@ class EAI_ML_Conversation_Handler {
 
 		// Vérifier si le fichier existe
 		if ( ! file_exists( $js_path ) ) {
-			if ( defined( 'WP_DEBUG' ) && WP_DEBUG ) {
-				error_log( sprintf(
-					'[AI Engine Multilang v%s] WARNING: JavaScript file not found: %s',
-					EAI_ML_VERSION,
-					$js_file
-				) );
-			}
+			// Repli : conversation sans gestion de langue côté navigateur (une ligne par heure, L6 #17).
+			eai_ml_avertir_borne( 'multilang_script_absent', __METHOD__, array( 'fichier' => $js_file ), true );
 			return;
 		}
 
@@ -117,16 +104,6 @@ class EAI_ML_Conversation_Handler {
 				'localStorageKey' => 'eai_ml_last_language',
 			)
 		);
-
-		// Log d'enqueue
-		if ( defined( 'WP_DEBUG' ) && WP_DEBUG ) {
-			error_log( sprintf(
-				'[AI Engine Multilang v%s] Conversation Handler: Script enqueued (%s) | Lang: %s',
-				EAI_ML_VERSION,
-				$js_file,
-				$lang
-			) );
-		}
 	}
 
 	/**

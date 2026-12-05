@@ -114,9 +114,6 @@ class EAI_ML_Prompt_Filter implements EAI_Pipeline_Nameable {
 		
 		// Permettre la customisation des langues supportées via filtre
 		$this->supported_languages = apply_filters( 'eai_ml_prompt_supported_languages', $this->supported_languages );
-		
-		// Log d'initialisation avec version
-		$this->log_info( 'Multilingual Prompt Filter v1.0.0 initialized' );
 	}
 
 	/**
@@ -127,10 +124,6 @@ class EAI_ML_Prompt_Filter implements EAI_Pipeline_Nameable {
 	public function init() {
 		// Hook sur mwai_ai_instructions avec priorité 5 (AVANT System Documents qui est à 10)
 		add_filter( 'mwai_ai_instructions', array( $this, 'filter_prompt' ), 5, 2 );
-		
-		// LOG FORCÉ pour diagnostic
-		error_log( '🔥 [AI Engine Multilang] Prompt Filter: Hooked on mwai_ai_instructions (priority 5) 🔥' );
-		$this->log_info( 'Hooked on mwai_ai_instructions (priority 5)' );
 	}
 
 	/**
@@ -145,24 +138,19 @@ class EAI_ML_Prompt_Filter implements EAI_Pipeline_Nameable {
 	 * @return string              Instructions filtrées ou originales si erreur.
 	 */
 	public function filter_prompt( $instructions, $query ) {
-		// LOG FORCÉ pour diagnostic
-		error_log( '🔥 [AI Engine Multilang] Prompt Filter: filter_prompt() CALLED 🔥' );
-		error_log( '[AI Engine Multilang] Instructions length: ' . strlen( $instructions ) );
-		
 		// 🔒 SÉCURITÉ : Validation des paramètres
 		if ( empty( $instructions ) || ! is_string( $instructions ) ) {
-			$this->log_warning( 'Invalid instructions parameter (empty or not string)' );
+			Elevatio_Journal_R4_V1::pour( 'ai-engine-multilang' )->avertissement( 'ml_prompt_instructions_invalides', __METHOD__, null, array( 'type' => gettype( $instructions ) ) );
 			return $instructions;
 		}
 
 		if ( ! is_object( $query ) ) {
-			$this->log_warning( 'Invalid query parameter (not an object)' );
+			Elevatio_Journal_R4_V1::pour( 'ai-engine-multilang' )->avertissement( 'ml_prompt_query_invalide', __METHOD__, null, array( 'type' => gettype( $query ) ) );
 			return $instructions;
 		}
 
 		// Vérifier si le prompt a une structure multilingue
 		if ( strpos( $instructions, '[LANG:' ) === false ) {
-			$this->log_debug( 'No multilingual structure detected, returning original prompt' );
 			return $instructions;
 		}
 
@@ -171,22 +159,18 @@ class EAI_ML_Prompt_Filter implements EAI_Pipeline_Nameable {
 		
 		// Valider et normaliser la langue
 		$target_language = $this->validate_language( $detected_language );
-		
-		$this->log_info( "Filtering prompt for language: {$target_language}" );
 
 		// Vérifier le cache
 		$cached_prompt = $this->get_cached_prompt( $instructions, $target_language );
 		if ( false !== $cached_prompt ) {
-			$this->log_info( "Using cached filtered prompt for language: {$target_language}" );
 			return $cached_prompt;
 		}
 
 		// Filtrer le prompt
 		$filtered_prompt = $this->parse_and_filter( $instructions, $target_language );
 
-		// 🛡️ MODE DÉGRADÉ : En cas d'erreur, retourner le prompt original
+		// 🛡️ MODE DÉGRADÉ : En cas d'erreur, retourner le prompt original (cause déjà journalisée par parse_and_filter)
 		if ( false === $filtered_prompt || empty( $filtered_prompt ) ) {
-			$this->log_error( 'Filtering failed, returning original prompt (degraded mode)' );
 			return $instructions;
 		}
 
@@ -222,14 +206,12 @@ class EAI_ML_Prompt_Filter implements EAI_Pipeline_Nameable {
 		// Permet de tester le preprocessing avec différentes langues sans changer la langue Polylang de la page
 		if ( is_object( $query ) && isset( $query->language ) && ! empty( $query->language ) ) {
 			$lang = $query->language;
-			$this->log_debug( "Language FORCED via \$query->language: {$lang}" );
 			return strtolower( trim( $lang ) );
 		}
 		
 		// 2. Requêtes REST/AJAX : Vérifier les paramètres GET/POST (envoyés par le frontend)
 		if ( ! empty( $_REQUEST['lang'] ) ) {
 			$lang = sanitize_text_field( $_REQUEST['lang'] );
-			$this->log_debug( "Language detected via REST parameter: {$lang}" );
 			return strtolower( trim( $lang ) );
 		}
 		
@@ -240,14 +222,12 @@ class EAI_ML_Prompt_Filter implements EAI_Pipeline_Nameable {
 			// Polylang ajoute /en/, /fr/, /es/ dans l'URL
 			if ( preg_match( '#/([a-z]{2})/#', $referer, $matches ) ) {
 				$lang = $matches[1];
-				$this->log_debug( "Language detected via HTTP_REFERER URL: {$lang} (from {$referer})" );
 				return strtolower( trim( $lang ) );
 			}
 			
 			// Polylang peut aussi utiliser ?lang=en
 			if ( preg_match( '#[?&]lang=([a-z]{2})#', $referer, $matches ) ) {
 				$lang = $matches[1];
-				$this->log_debug( "Language detected via HTTP_REFERER query param: {$lang}" );
 				return strtolower( trim( $lang ) );
 			}
 		}
@@ -255,7 +235,6 @@ class EAI_ML_Prompt_Filter implements EAI_Pipeline_Nameable {
 		// 4. Cookies Polylang (utilisés en mode "Detect browser language")
 		if ( ! empty( $_COOKIE['pll_language'] ) ) {
 			$lang = sanitize_text_field( $_COOKIE['pll_language'] );
-			$this->log_debug( "Language detected via Polylang cookie: {$lang}" );
 			return strtolower( trim( $lang ) );
 		}
 		
@@ -263,7 +242,6 @@ class EAI_ML_Prompt_Filter implements EAI_Pipeline_Nameable {
 		if ( function_exists( 'pll_current_language' ) ) {
 			$lang = pll_current_language( 'slug' );
 			if ( ! empty( $lang ) ) {
-				$this->log_debug( "Language detected via Polylang: {$lang}" );
 				return strtolower( trim( $lang ) );
 			}
 		}
@@ -272,7 +250,6 @@ class EAI_ML_Prompt_Filter implements EAI_Pipeline_Nameable {
 		if ( has_filter( 'wpml_current_language' ) ) {
 			$lang = apply_filters( 'wpml_current_language', null );
 			if ( ! empty( $lang ) ) {
-				$this->log_debug( "Language detected via WPML: {$lang}" );
 				return strtolower( trim( $lang ) );
 			}
 		}
@@ -281,12 +258,11 @@ class EAI_ML_Prompt_Filter implements EAI_Pipeline_Nameable {
 		$locale = get_locale();
 		if ( ! empty( $locale ) ) {
 			$lang_code = substr( $locale, 0, 2 );
-			$this->log_debug( "Language detected via WordPress locale: {$lang_code} (from {$locale})" );
 			return strtolower( trim( $lang_code ) );
 		}
 
 		// 4. Fallback sur langue par défaut
-		$this->log_warning( "No language detection method available, using default: {$this->default_language}" );
+		Elevatio_Journal_R4_V1::pour( 'ai-engine-multilang' )->avertissement( 'ml_prompt_langue_non_detectee', __METHOD__ );
 		return $this->default_language;
 	}
 
@@ -303,7 +279,8 @@ class EAI_ML_Prompt_Filter implements EAI_Pipeline_Nameable {
 
 		// 🔒 SÉCURITÉ : Validation stricte contre la whitelist
 		if ( ! in_array( $language, $this->supported_languages, true ) ) {
-			$this->log_warning( "Language '{$language}' not supported, fallback to '{$this->default_language}'" );
+			// Jamais la valeur reçue : elle vient de la requête, d'un cookie ou du referer.
+			Elevatio_Journal_R4_V1::pour( 'ai-engine-multilang' )->avertissement( 'ml_prompt_langue_non_supportee', __METHOD__ );
 			return $this->default_language;
 		}
 
@@ -338,37 +315,29 @@ class EAI_ML_Prompt_Filter implements EAI_Pipeline_Nameable {
 	private function parse_and_filter( $prompt, $language ) {
 		// 0. SUPPRIMER LES COMMENTAIRES HTML (documentation pour développeurs)
 		// Pattern : <!-- ... --> (multiline avec flag 's')
-		$original_size = strlen( $prompt );
 		$prompt = preg_replace( '/<!--.*?-->/s', '', $prompt );
-		$cleaned_size = strlen( $prompt );
-		
-		if ( $cleaned_size < $original_size ) {
-			$removed_bytes = $original_size - $cleaned_size;
-			$this->log_debug( "Removed HTML comments: {$removed_bytes} bytes" );
-		}
-		
+
 		// 1. EXTRAIRE LA SECTION CORE
 		// Pattern : tout depuis le début jusqu'au premier [LANG:
 		$core_pattern = '/^(.*?)(?=\[LANG:)/s';
 		$core_matches = array();
 		
 		if ( ! preg_match( $core_pattern, $prompt, $core_matches ) ) {
-			$this->log_error( 'Failed to extract CORE section (no [LANG: marker found)' );
+			// Repli : filter_prompt rend le prompt original.
+			Elevatio_Journal_R4_V1::pour( 'ai-engine-multilang' )->avertissement( 'ml_prompt_core_introuvable', __METHOD__, null, array( 'langue' => $language ) );
 			return false;
 		}
 
 		$core_section = isset( $core_matches[1] ) ? $core_matches[1] : '';
 
 		if ( empty( $core_section ) ) {
-			$this->log_warning( 'CORE section is empty' );
+			Elevatio_Journal_R4_V1::pour( 'ai-engine-multilang' )->avertissement( 'ml_prompt_core_vide', __METHOD__, null, array( 'langue' => $language ) );
 		}
 
 		// 2. EXTRAIRE LA PARTIE APRÈS LE CORE (contient les blocs multilingues + contenu universel)
 		$after_core = substr( $prompt, strlen( $core_section ) );
 
 		// 3. FILTRER LA PARTIE APRÈS CORE
-		$lang_upper = strtoupper( $language );
-		
 		// Construire le pattern pour TOUTES les langues supportées
 		$all_langs = $this->supported_languages;
 		$filtered_content = $after_core;
@@ -395,7 +364,7 @@ class EAI_ML_Prompt_Filter implements EAI_Pipeline_Nameable {
 		// Si après filtrage on n'a rien, essayer le fallback FR
 		$filtered_content_clean = trim( $filtered_content );
 		if ( empty( $filtered_content_clean ) && $language !== $this->default_language ) {
-			$this->log_warning( "No content found for language [{$lang_upper}], trying fallback to [FR]" );
+			Elevatio_Journal_R4_V1::pour( 'ai-engine-multilang' )->avertissement( 'ml_prompt_langue_repli_fr', __METHOD__, null, array( 'langue' => $language ) );
 			
 			// Réappliquer le filtrage avec FR
 			$filtered_content = $after_core;
@@ -415,15 +384,10 @@ class EAI_ML_Prompt_Filter implements EAI_Pipeline_Nameable {
 
 		// Vérifier qu'on a du contenu
 		if ( empty( trim( $filtered_content ) ) ) {
-			$this->log_error( "No content found after filtering for language [{$lang_upper}]" );
+			// Repli : filter_prompt rend le prompt original.
+			Elevatio_Journal_R4_V1::pour( 'ai-engine-multilang' )->avertissement( 'ml_prompt_langue_sans_contenu', __METHOD__, null, array( 'langue' => $language ) );
 			return false;
 		}
-
-		// Compter les blocs de la langue active trouvés (pour logging)
-		$lang_escaped = preg_quote( $lang_upper, '/' );
-		$blocks_count = preg_match_all( '/\[LANG:' . $lang_escaped . '\]/', $after_core, $matches );
-		
-		$this->log_info( "Filtered content for language [{$lang_upper}] - Original had {$blocks_count} block(s)" );
 
 		// 4. COMBINER CORE + CONTENU FILTRÉ
 		$filtered_prompt = $core_section . $filtered_content;
@@ -436,7 +400,8 @@ class EAI_ML_Prompt_Filter implements EAI_Pipeline_Nameable {
 
 		// Vérifier que le résultat n'est pas vide
 		if ( empty( $filtered_prompt ) ) {
-			$this->log_error( 'Filtered prompt is empty after processing' );
+			// Repli : filter_prompt rend le prompt original.
+			Elevatio_Journal_R4_V1::pour( 'ai-engine-multilang' )->avertissement( 'ml_prompt_filtre_vide', __METHOD__, null, array( 'langue' => $language ) );
 			return false;
 		}
 
@@ -483,13 +448,8 @@ class EAI_ML_Prompt_Filter implements EAI_Pipeline_Nameable {
 		
 		if ( ! empty( $user_context ) ) {
 			$prompt = str_replace( '{{USER_CONTEXT}}', $user_context, $prompt );
-			$this->log_debug( 'Replaced {{USER_CONTEXT}} with user context' );
 		}
-		
-		// Logger les remplacements
-		$this->log_debug( "Replaced {{LANGUAGE}} with: {$language}" );
-		$this->log_debug( "Replaced {{LANGUAGE_NAME}} with: {$language_name}" );
-		
+
 		return $prompt;
 	}
 
@@ -529,10 +489,9 @@ class EAI_ML_Prompt_Filter implements EAI_Pipeline_Nameable {
 		// Stocker dans un transient WordPress
 		$success = set_transient( $cache_key, $filtered_prompt, $this->cache_duration );
 		
-		if ( $success ) {
-			$this->log_debug( "Cached filtered prompt for language: {$language} (duration: {$this->cache_duration}s)" );
-		} else {
-			$this->log_warning( "Failed to cache filtered prompt for language: {$language}" );
+		if ( ! $success ) {
+			// Repli : le prompt filtré sert quand même, il sera recalculé à la prochaine requête.
+			Elevatio_Journal_R4_V1::pour( 'ai-engine-multilang' )->avertissement( 'ml_prompt_cache_ecriture_echec', __METHOD__, null, array( 'langue' => $language ) );
 		}
 	}
 
@@ -580,17 +539,6 @@ class EAI_ML_Prompt_Filter implements EAI_Pipeline_Nameable {
 			'timestamp'      => current_time( 'mysql' ),
 		);
 
-		// Logger les métriques
-		$this->log_info( sprintf(
-			"Filtering metrics | Language: %s | Original: %d bytes | Filtered: %d bytes | Saved: %d bytes (%.1f%%) | Est. tokens saved: ~%d",
-			$language,
-			$original_size,
-			$filtered_size,
-			$saved_bytes,
-			$saved_percent,
-			$saved_tokens
-		) );
-
 		// Permettre aux autres plugins d'accéder aux métriques
 		do_action( 'eai_ml_prompt_filtered', $this->metrics );
 	}
@@ -626,9 +574,11 @@ class EAI_ML_Prompt_Filter implements EAI_Pipeline_Nameable {
 			)
 		);
 
+		// Repli : le cache expire seul ; un échec de purge est journalisé et compté 0.
+		$journal = Elevatio_Journal_R4_V1::pour( 'ai-engine-multilang' );
+		$deleted = $journal->echec_bdd( $deleted, 'cache_prompt_purge_echec', __METHOD__ ) ? 0 : (int) $deleted;
+		$deleted_timeout = $journal->echec_bdd( $deleted_timeout, 'cache_prompt_purge_echec', __METHOD__ ) ? 0 : (int) $deleted_timeout;
 		$total_deleted = $deleted + $deleted_timeout;
-
-		$this->log_info( "Cache cleared: {$total_deleted} transient(s) deleted" );
 
 		return $total_deleted;
 	}
@@ -641,52 +591,6 @@ class EAI_ML_Prompt_Filter implements EAI_Pipeline_Nameable {
 	 */
 	public function get_last_metrics() {
 		return $this->metrics;
-	}
-
-	/**
-	 * Logger un message d'information.
-	 *
-	 * @since 2.5.0
-	 * @param string $message Message à logger.
-	 */
-	private function log_info( $message ) {
-		if ( defined( 'WP_DEBUG' ) && WP_DEBUG ) {
-			error_log( sprintf( '[AI Engine Multilang v%s] [Prompt Filter] %s', EAI_ML_VERSION, $message ) );
-		}
-	}
-
-	/**
-	 * Logger un message de debug.
-	 *
-	 * @since 2.5.0
-	 * @param string $message Message à logger.
-	 */
-	private function log_debug( $message ) {
-		if ( defined( 'WP_DEBUG' ) && WP_DEBUG && defined( 'WP_DEBUG_LOG' ) && WP_DEBUG_LOG ) {
-			error_log( sprintf( '[AI Engine Multilang v%s] [Prompt Filter] [DEBUG] %s', EAI_ML_VERSION, $message ) );
-		}
-	}
-
-	/**
-	 * Logger un avertissement.
-	 *
-	 * @since 2.5.0
-	 * @param string $message Message à logger.
-	 */
-	private function log_warning( $message ) {
-		if ( defined( 'WP_DEBUG' ) && WP_DEBUG ) {
-			error_log( sprintf( '[AI Engine Multilang v%s] [Prompt Filter] ⚠️  WARNING: %s', EAI_ML_VERSION, $message ) );
-		}
-	}
-
-	/**
-	 * Logger une erreur.
-	 *
-	 * @since 2.5.0
-	 * @param string $message Message à logger.
-	 */
-	private function log_error( $message ) {
-		error_log( sprintf( '[AI Engine Multilang v%s] [Prompt Filter] ❌ ERROR: %s', EAI_ML_VERSION, $message ) );
 	}
 
 	/**

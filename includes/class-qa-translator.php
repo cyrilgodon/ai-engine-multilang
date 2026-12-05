@@ -55,14 +55,6 @@ class EAI_ML_QA_Translator {
 	public function init() {
 		// Priorité 999 pour être sûr d'être exécuté EN DERNIER
 		add_filter( 'mwai_chatbot_shortcuts', array( $this, 'translate_quick_actions' ), 999, 2 );
-
-		// Log d'initialisation
-		if ( defined( 'WP_DEBUG' ) && WP_DEBUG ) {
-			error_log( sprintf(
-				'[AI Engine Multilang v%s] QA Translator: Initialized',
-				EAI_ML_VERSION
-			) );
-		}
 	}
 
 	/**
@@ -100,9 +92,6 @@ class EAI_ML_QA_Translator {
 		// Regex : cherche du texte suivi de [xx] où xx est le code langue
 		$pattern = '/([^|]+)\[(' . preg_quote( $lang, '/' ) . ')\]/i';
 
-		$translated_count = 0;
-		$unchanged_count = 0;
-
 		foreach ( $shortcuts as &$shortcut ) {
 			// Les Quick Actions ont leur label dans $shortcut['data']['label']
 			if ( ! isset( $shortcut['data'] ) ) {
@@ -118,16 +107,12 @@ class EAI_ML_QA_Translator {
 					// Chercher la traduction pour la langue active
 					if ( preg_match( $pattern, $original_label, $matches ) ) {
 						$shortcut['data']['label'] = trim( $matches[1] );
-						$translated_count++;
 					} else {
 						// Fallback français
 						if ( preg_match( '/([^|]+)\[fr\]/i', $original_label, $fallback_matches ) ) {
 							$shortcut['data']['label'] = trim( $fallback_matches[1] );
-							$translated_count++;
 						}
 					}
-				} else {
-					$unchanged_count++;
 				}
 			}
 
@@ -148,16 +133,6 @@ class EAI_ML_QA_Translator {
 					}
 				}
 			}
-		}
-
-		// Log résumé uniquement si traductions effectuées
-		if ( defined( 'WP_DEBUG' ) && WP_DEBUG && $translated_count > 0 ) {
-			error_log( sprintf(
-				'[AI Engine Multilang v%s] QA Translator: Translated %d Quick Actions (lang: %s)',
-				EAI_ML_VERSION,
-				$translated_count,
-				$lang
-			) );
 		}
 
 		return $shortcuts;

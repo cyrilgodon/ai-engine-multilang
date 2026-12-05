@@ -32,6 +32,14 @@ define( 'EAI_ML_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'EAI_ML_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
 define( 'EAI_ML_PLUGIN_BASENAME', plugin_basename( __FILE__ ) );
 
+// Journal R4 commun : une erreur = une ligne JSON (ai-engine-tools#17)
+require_once EAI_ML_PLUGIN_DIR . 'includes/class-journal-r4.php';
+
+require_once EAI_ML_PLUGIN_DIR . 'includes/journal-borne.php';
+// Collecte R6 : les erreurs JS des utilisateurs connectés remontent au journal R4 (ai-engine-tools#17)
+require_once EAI_ML_PLUGIN_DIR . 'includes/class-collecte-r6.php';
+Elevatio_Collecte_R6_V1::brancher( EAI_ML_PLUGIN_URL . 'assets/js/erreurs-r6.js', '1.0.0' );
+
 // ============================================================================
 // INTERFACE : Pipeline Nameable (chargée AVANT plugins_loaded)
 // ============================================================================
@@ -78,10 +86,7 @@ if ( file_exists( EAI_ML_PLUGIN_DIR . 'vendor/autoload.php' ) ) {
  * @since 1.0.4
  */
 function eai_ml_activate() {
-	// Log d'activation
-	if ( defined( 'WP_DEBUG' ) && WP_DEBUG ) {
-		error_log( '[AI Engine Multilang v' . EAI_ML_VERSION . '] Plugin activated' );
-	}
+	// Rien à faire à l'activation (dépendances vérifiées au runtime).
 }
 register_activation_hook( __FILE__, 'eai_ml_activate' );
 
@@ -91,10 +96,7 @@ register_activation_hook( __FILE__, 'eai_ml_activate' );
  * @since 1.0.0
  */
 function eai_ml_deactivate() {
-	// Log de désactivation
-	if ( defined( 'WP_DEBUG' ) && WP_DEBUG ) {
-		error_log( '[AI Engine Multilang v' . EAI_ML_VERSION . '] Plugin deactivated' );
-	}
+	// Rien à faire à la désactivation.
 }
 register_deactivation_hook( __FILE__, 'eai_ml_deactivate' );
 
@@ -116,18 +118,14 @@ register_deactivation_hook( __FILE__, 'eai_ml_deactivate' );
 function eai_ml_init() {
 	// Vérifier Polylang (obligatoire)
 	if ( ! function_exists( 'pll_current_language' ) ) {
-		if ( defined( 'WP_DEBUG' ) && WP_DEBUG ) {
-			error_log( '[AI Engine Multilang v' . EAI_ML_VERSION . '] Polylang not found, plugin inactive' );
-		}
-		return; // Sortir silencieusement
+		eai_ml_avertir_borne( 'multilang_dependance_absente', __FUNCTION__, array( 'dependance' => 'polylang' ) );
+		return; // Plugin inactif (repli voulu)
 	}
-	
+
 	// Vérifier AI Engine (obligatoire)
 	if ( ! class_exists( 'Meow_MWAI_Core' ) ) {
-		if ( defined( 'WP_DEBUG' ) && WP_DEBUG ) {
-			error_log( '[AI Engine Multilang v' . EAI_ML_VERSION . '] AI Engine not found, plugin inactive' );
-		}
-		return; // Sortir silencieusement
+		eai_ml_avertir_borne( 'multilang_dependance_absente', __FUNCTION__, array( 'dependance' => 'ai_engine' ) );
+		return; // Plugin inactif (repli voulu)
 	}
 	
 	// Les 2 dépendances sont présentes, charger les modules
@@ -148,27 +146,10 @@ function eai_ml_init() {
 	// Initialiser le filtre de prompts multilingues
 	$settings = get_option( 'eai_ml_settings', array( 'prompt_filter_enabled' => true, 'prompt_filter_priority' => 5 ) );
 	
-	// LOG FORCÉ pour diagnostic
-	error_log( '🔥 [AI Engine Multilang] Prompt Filter Settings: ' . print_r( $settings, true ) );
-	
 	if ( ! empty( $settings['prompt_filter_enabled'] ) ) {
 		$prompt_filter = EAI_ML_Prompt_Filter::get_instance();
 		$priority = isset( $settings['prompt_filter_priority'] ) ? absint( $settings['prompt_filter_priority'] ) : 5;
 		add_filter( 'mwai_ai_instructions', array( $prompt_filter, 'filter_prompt' ), $priority, 2 );
-		
-		error_log( "🔥 [AI Engine Multilang] Prompt Filter ENABLED with priority {$priority} 🔥" );
-	} else {
-		error_log( '❌ [AI Engine Multilang] Prompt Filter DISABLED in settings' );
-	}
-	
-	// Log d'initialisation
-	if ( defined( 'WP_DEBUG' ) && WP_DEBUG ) {
-		error_log( sprintf(
-			'[AI Engine Multilang v%s] Plugin initialized | Polylang: %s | Elevatio: %s',
-			EAI_ML_VERSION,
-			pll_current_language() ?: 'N/A',
-			defined( 'EAI_VERSION' ) ? EAI_VERSION : 'Not installed'
-		) );
 	}
 }
 add_action( 'plugins_loaded', 'eai_ml_init', 20 ); // Priorité 20 = APRÈS AI Engine (10) et Elevatio (15)
