@@ -168,6 +168,154 @@ function erreurEv(fichier, ligne, colonne, err) {
 	bx.filet.surRejet({ reason: rx });
 	verifie(bx.envois[0] && bx.envois[0].corps.source === 'extension' && bx.envois[0].opts.body.indexOf(JETON) < 0, 'rejet venu d\'une extension (par la pile) → extension');
 
+	// 11. Mode « commune » (L6c, route commune de la flotte, aristote#10038).
+	var WP = { nom: 'publique', location: { href: 'https://site.exemple/formation/' + JETON + '/?q=courriel@x.fr#f', origin: 'https://site.exemple' } };
+	var CC = { mode: 'commune', url: 'https://api.elevatio.fr/v1/erreurs-navigateur', plugins: ['ai-engine-elevatio', 'ai-engine-audits'], base: '/wp-content/plugins' };
+	function bancC(cfg) {
+		var envois = [];
+		var filet = R6.creer(WP, cfg || CC, function (url, texte) { envois.push({ url: url, texte: texte, corps: JSON.parse(texte) }); });
+		return { filet: filet, envois: envois };
+	}
+	var c1 = bancC();
+	c1.filet.surErreur({ target: WP, filename: B + 'ai-engine-elevatio/assets/js/chat.js?ver=3', lineno: 41, colno: 7, message: 'courriel@x.fr', error: new TypeError('courriel@x.fr') });
+	verifie(c1.envois.length === 1 && c1.envois[0].url === CC.url, 'commune : une erreur de nos plugins → un envoi vers la route commune');
+	verifie(c1.envois[0] && c1.envois[0].texte === JSON.stringify({ code: 'client_js_erreur', type_erreur: 'TypeError', ou: P + 'ai-engine-elevatio/assets/js/chat.js:41:7', niveau: 'error' }), 'commune : corps exact {code, type_erreur, ou, niveau}');
+	verifie(c1.envois[0] && c1.envois[0].texte.indexOf('courriel') < 0 && c1.envois[0].texte.indexOf(JETON) < 0 && c1.envois[0].texte.indexOf('http') < 0 && c1.envois[0].texte.indexOf('ver=') < 0, 'commune : ni message, ni page, ni URL, ni query');
+	verifie(c1.envois[0] && c1.envois[0].texte.length <= 4096, 'commune : corps sous 4 Ko');
+	c1.filet.surErreur({ target: WP, filename: B + 'woocommerce/assets/js/cart.js', lineno: 5, colno: 6, error: new Error('x') });
+	c1.filet.surErreur({ target: WP, filename: 'https://cdn.tiers.exemple/a.js', lineno: 5, colno: 6, error: new Error('x') });
+	c1.filet.surErreur({ target: WP, filename: WP.location.href, lineno: 5, colno: 6, error: new Error('x') });
+	c1.filet.surErreur({ target: WP, filename: '', lineno: 0, colno: 0, message: 'Script error.', error: null });
+	c1.filet.surRejet({ reason: 'chaîne' });
+	verifie(c1.envois.length === 1, 'commune : autre plugin, tiers, page, Script error. et rejet sans pile → rien envoyé');
+	for (var k = 0; k < 10; k++) { c1.filet.surErreur({ target: WP, filename: B + 'ai-engine-audits/a.js', lineno: 200 + k, colno: 1, error: new Error('x') }); }
+	verifie(c1.envois.length === 5, 'commune : plafond de 5 envois, les erreurs ignorées ne le consomment pas');
+	var c2 = bancC();
+	var rj = new RangeError('r');
+	rj.stack = 'RangeError: r\n    at g (' + B + 'ai-engine-audits/assets/js/x.js?ver=2:8:9)';
+	c2.filet.surRejet({ reason: rj });
+	verifie(c2.envois[0] && c2.envois[0].texte === JSON.stringify({ code: 'client_js_rejet', type_erreur: 'RangeError', ou: P + 'ai-engine-audits/assets/js/x.js:8:9', niveau: 'error' }), 'commune : rejet situé par la pile → client_js_rejet');
+	var c3 = bancC();
+	c3.filet.surErreur({ target: WP, filename: B + 'ai-engine-elevatio/a.js', lineno: 3, colno: 4, error: { name: 'Bizarre' } });
+	verifie(c3.envois[0] && c3.envois[0].texte === JSON.stringify({ code: 'client_js_erreur', type_erreur: 'autre', ou: P + 'ai-engine-elevatio/a.js:3:4', niveau: 'error' }), 'commune : type hors liste → autre');
+	var c4 = bancC();
+	c4.filet.surErreur({ target: WP, filename: B + 'ai-engine-elevatio/a.js', error: null });
+	verifie(c4.envois[0] && c4.envois[0].corps.ou === P + 'ai-engine-elevatio/a.js' && c4.envois[0].corps.type_erreur === undefined, 'commune : sans position → chemin seul, sans type_erreur');
+	var c5 = bancC({ mode: 'commune', url: '', plugins: ['ai-engine-elevatio'], base: '/wp-content/plugins' });
+	c5.filet.surErreur({ target: WP, filename: B + 'ai-engine-elevatio/a.js', lineno: 1, colno: 1, error: new Error('x') });
+	verifie(c5.envois.length === 0, 'commune : sans url, rien');
+	var c6 = R6.creer(WP, CC, function () { throw new Error('boum'); });
+	var leve = false;
+	try { c6.surErreur({ target: WP, filename: B + 'ai-engine-elevatio/a.js', lineno: 1, colno: 1, error: new Error('x') }); } catch { leve = true; }
+	verifie(!leve, 'commune : un transport qui lève ne fait pas lever le filet');
+
+	// 12. Transport de la route commune : fetch seul, sans cookie ni Referer, jamais sendBeacon.
+	var T = R6.transporterCommune;
+	var optsF = null, urlF = null, beacon = 0;
+	var wF = { navigator: { sendBeacon: function () { beacon++; return true; } }, Blob: function () {}, fetch: function (u, o) { urlF = u; optsF = o; return Promise.reject(new Error('réseau')); } };
+	verifie(T(wF, CC.url, '{"a":1}') === 'fetch' && urlF === CC.url && optsF.body === '{"a":1}', 'transport : fetch vers la route commune');
+	verifie(beacon === 0, 'transport : jamais sendBeacon (cookies du domaine, Referer)');
+	verifie(optsF.method === 'POST' && optsF.mode === 'no-cors' && optsF.credentials === 'omit' && optsF.referrerPolicy === 'no-referrer' && optsF.keepalive === true, 'transport : POST no-cors, sans cookie, sans Referer, keepalive');
+	verifie(Object.keys(optsF.headers).join() === 'Content-Type' && optsF.headers['Content-Type'] === 'text/plain', 'transport : seul en-tête text/plain (requête simple, ni nonce ni préflight)');
+	verifie(T({}, CC.url, '{}') === '' && T(null, CC.url, '{}') === '', 'transport : sans fetch → rien, sans lever');
+	verifie(T({ fetch: function () { throw new Error('x'); } }, CC.url, '{}') === '', 'transport : fetch qui lève → rien, sans lever');
+	verifie(T({ fetch: function () { return undefined; } }, CC.url, '{}') === 'fetch', 'transport : fetch sans promesse → sans lever');
+	var c7 = bancC();
+	var rm = new Error('m');
+	rm.stack = 'Error: m\n    at h (' + B + 'ai-engine-elevatio/assets/js/mod.mjs:5:6)';
+	c7.filet.surRejet({ reason: rm });
+	verifie(c7.envois[0] && c7.envois[0].corps.ou === P + 'ai-engine-elevatio/assets/js/mod.mjs:5:6', 'commune : rejet venu d\'un .mjs situé');
+	var c8 = bancC();
+	c8.filet.surErreur({ target: WP, filename: B + 'ai-engine-elevatio/a.js', lineno: 7, error: new Error('x') });
+	verifie(c8.envois[0] && c8.envois[0].corps.ou === P + 'ai-engine-elevatio/a.js:7', 'commune : ligne sans colonne → chemin:ligne');
+	var bL = banc();
+	bL.filet.surErreur(erreurEv(B + 'ai-engine-audits/a.js', 3, 4, new Error('x')));
+	verifie(bL.envois.length === 1 && bL.envois[0].corps.type === 'erreur' && bL.envois[0].opts.headers['X-WP-Nonce'] === 'n1', 'mode absent → comportement L6a inchangé');
+	var bI = R6.creer(W, Object.assign({}, CFG, { mode: 'inconnu' }), function (u, o) { bI.v = o; return Promise.resolve({ status: 204 }); });
+	bI.surErreur(erreurEv(B + 'ai-engine-audits/a.js', 3, 4, new Error('x')));
+	verifie(bI.v && bI.v.headers['X-WP-Nonce'] === 'n1', 'mode inconnu → comportement L6a');
+	await new Promise(function (r) { setImmediate(r); });
+
+	// 13. Relecture L6c : cadre de pile, position du même fichier, filet qui ne lève jamais, dédoublonnage commune.
+	var NOTRE = B + 'ai-engine-elevatio/assets/js/chat.js';
+	function rejetC(pile, err) {
+		var bc = bancC();
+		var r = err || new TypeError('x');
+		r.stack = pile;
+		bc.filet.surRejet({ reason: r });
+		return bc.envois;
+	}
+	verifie(rejetC('TypeError: x\n    at <anonymous>:1:5\n    at f (' + NOTRE + ':3:4)').length === 0, 'pile : premier cadre positionné <anonymous> → pas à nous, rien ne part');
+	verifie(rejetC('TypeError: x\n    at g (https://www.googletagmanager.com/gtag/js?id=G-1:10:20)\n    at f (' + NOTRE + ':3:4)').length === 0, 'pile : premier cadre gtag/js?… (sans .js) → tiers, rien ne part');
+	verifie(rejetC('g@' + WP.location.href + ':12:3\nf@' + NOTRE + ':3:4').length === 0, 'pile Firefox : premier cadre inline de la page → rien ne part');
+	verifie(rejetC('TypeError: x\n    at eval (eval at f (' + NOTRE + ':3:4), <anonymous>:2:2)').length === 0, 'pile : cadre eval situé par sa dernière position (<anonymous>) → rien');
+	var nat = rejetC('TypeError: x\n    at new Promise (<anonymous>)\n    at Array.map (native)\n    at f (' + NOTRE + '?ver=2:3:4)');
+	verifie(nat.length === 1 && nat[0].corps.ou === P + 'ai-engine-elevatio/assets/js/chat.js:3:4', 'pile : cadres natifs sans position sautés, le nôtre situé');
+	var ff = rejetC('f@' + NOTRE + '?ver=2:8:9\n@' + B + 'autre/z.js:1:1\n');
+	verifie(ff.length === 1 && ff[0].corps.ou === P + 'ai-engine-elevatio/assets/js/chat.js:8:9', 'pile Firefox : premier cadre à nous → situé');
+	var forge = new Error('at f (' + NOTRE + ':1:1)\n    at f (' + NOTRE + ':1:1)');
+	verifie(rejetC('Error: ' + forge.message + '\n    at <anonymous>:2:2', forge).length === 0, 'pile : un message qui imite un cadre à nous ne situe rien');
+	var bm = banc();
+	var em = new Error('x');
+	em.stack = 'Error: x\n    at f (' + B + 'ai-engine-elevatio/b.js:3:4)';
+	bm.filet.surErreur(erreurEv(B + 'ai-engine-elevatio/a.js', 0, 0, em));
+	verifie(bm.envois[0] && bm.envois[0].corps.source === P + 'ai-engine-elevatio/a.js' && bm.envois[0].corps.ligne === undefined && bm.envois[0].corps.colonne === undefined, 'erreur sans position : la pile d\'un AUTRE fichier ne la complète pas');
+	var bs = banc();
+	var es = new Error('x');
+	es.stack = 'Error: x\n    at f (' + B + 'ai-engine-elevatio/a.js?ver=1:3:4)';
+	bs.filet.surErreur(erreurEv(B + 'ai-engine-elevatio/a.js?ver=1', 0, 0, es));
+	verifie(bs.envois[0] && bs.envois[0].corps.ligne === 3 && bs.envois[0].corps.colonne === 4, 'erreur sans position : la pile du même fichier la complète');
+	var piege = { get stack() { throw new Error('getter'); }, get name() { throw new Error('getter'); } };
+	var rev = Proxy.revocable({}, {});
+	rev.revoke();
+	var evRev = Proxy.revocable({}, {});
+	evRev.revoke();
+	var bt = banc(), leveT = false;
+	try {
+		bt.filet.surErreur(erreurEv(B + 'ai-engine-elevatio/a.js', 1, 1, piege));
+		bt.filet.surErreur(erreurEv(B + 'ai-engine-elevatio/a.js', 2, 1, rev.proxy));
+		bt.filet.surRejet({ reason: piege });
+		bt.filet.surRejet({ reason: rev.proxy });
+		bt.filet.surErreur(evRev.proxy);
+		bt.filet.surRejet(evRev.proxy);
+	} catch { leveT = true; }
+	verifie(!leveT, 'getter qui lève, Proxy révoqué (erreur ou événement) : l\'écouteur ne lève jamais');
+	var cd = bancC();
+	for (var d = 0; d < 3; d++) { cd.filet.surErreur({ target: WP, filename: NOTRE, lineno: 5, colno: 6, error: new TypeError('message ' + d) }); }
+	cd.filet.surErreur({ target: WP, filename: NOTRE, lineno: 5, colno: 7, error: new TypeError('y') });
+	verifie(cd.envois.length === 2, 'commune : une seule fois par signature, quel que soit le message');
+
+	// 14. Mise en route dans une page (vm) : écouteurs, mode, garde de double chargement.
+	var vm = require('vm');
+	var SRC = require('fs').readFileSync(chemin, 'utf8');
+	function page(cfg, avecFetch, deja) {
+		var ecoute = {}, appels = [];
+		var win = { location: { href: 'https://site.exemple/p/', origin: 'https://site.exemple' }, ElevatioR6Config: cfg,
+			addEventListener: function (t, f) { ecoute[t] = (ecoute[t] || 0) + 1; win['sur_' + t] = f; },
+			navigator: { sendBeacon: function () { appels.push('beacon'); return true; } } };
+		if (avecFetch) { win.fetch = function (u, o) { appels.push({ url: u, opts: o }); return Promise.resolve({ status: 204, headers: { get: function () { return null; } } }); }; }
+		if (deja) { win.ElevatioR6 = { version: 1 }; }
+		vm.runInNewContext(SRC, { window: win, URL: URL });
+		if (win.sur_error) { win.sur_error({ target: win, filename: 'https://site.exemple/wp-content/plugins/ai-engine-elevatio/a.js', lineno: 1, colno: 2, error: new Error('x') }); }
+		return { win: win, ecoute: ecoute, appels: appels };
+	}
+	var CCv = { mode: 'commune', url: CC.url, plugins: ['ai-engine-elevatio'], base: '/wp-content/plugins' };
+	var p1 = page(CCv, true);
+	verifie(p1.ecoute.error === 1 && p1.ecoute.unhandledrejection === 1 && p1.win.ElevatioR6.version === 1 && typeof p1.win.ElevatioR6.messageAjax === 'function', 'mise en route commune : 2 écouteurs, ElevatioR6 exposé');
+	verifie(p1.appels.length === 1 && p1.appels[0].url === CC.url && p1.appels[0].opts.mode === 'no-cors' && p1.appels[0].opts.credentials === 'omit', 'mise en route commune : erreur → fetch no-cors sans cookie');
+	var p2 = page(CCv, false);
+	verifie(p2.appels.length === 0, 'mise en route commune sans fetch : rien ne part (jamais sendBeacon), sans lever');
+	var p3 = page({ url: '/wp-json/x', nonce: 'n', plugins: ['ai-engine-elevatio'], base: '/wp-content/plugins', page: 'public' }, true);
+	verifie(p3.appels.length === 1 && p3.appels[0].url === '/wp-json/x' && p3.appels[0].opts.headers['X-WP-Nonce'] === 'n', 'mise en route L6a : route du site avec nonce');
+	var p4 = page({ url: '/wp-json/x', plugins: [] }, false);
+	verifie(!p4.ecoute.error && p4.win.ElevatioR6.version === 1, 'mise en route L6a sans fetch : aucun écouteur, messageAjax exposé');
+	var p5 = page(undefined, true);
+	var p6 = page({ mode: 'commune', plugins: [] }, true);
+	verifie(!p5.ecoute.error && !p6.ecoute.error, 'mise en route sans config ou sans url : aucun écouteur');
+	var p7 = page(CCv, true, true);
+	verifie(!p7.ecoute.error && p7.appels.length === 0, 'mise en route : un filet déjà chargé (autre copie) → aucun second écouteur');
+	await new Promise(function (r) { setImmediate(r); });
+
 	// 10. messageAjax.
 	var M = R6.messageAjax;
 	verifie(M({ responseJSON: { data: { message: 'Erreur interne (réf. a1).' } } }, 'D') === 'Erreur interne (réf. a1).', 'messageAjax admin-ajax');

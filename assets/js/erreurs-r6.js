@@ -13,6 +13,12 @@
  * COPIE IDENTIQUE dans chaque plugin (source canonique : ai-engine-elevatio-project,
  * ai-engine-elevatio/assets/js/erreurs-r6.js). Handle unique : elevatio-erreurs-r6.
  * Configuration : window.ElevatioR6Config { url, nonce, page, ecran, plugins, base }, posée par le serveur.
+ *
+ * Mode « commune » (lot L6c, standard v0.3.2 R6, aristote#10038) : pour un visiteur que la route du site
+ * n'autorise pas, config { mode: 'commune', url, plugins, base }. Seules NOS erreurs (source = fichier de
+ * nos plugins) partent vers la route commune de la flotte, en { code, type_erreur, ou, niveau }, par
+ * fetch text/plain no-cors, sans cookie ni Referer (jamais sendBeacon : il porterait les cookies du domaine
+ * de la route et le Referer de la page). Réponse jamais lue. Spec : docs/spec-l6c-route-commune-17.md.
  */
 (function (racine) {
 	'use strict';
@@ -30,8 +36,20 @@
 		return (typeof m === 'string' && m) ? m : defaut;
 	}
 
+	// Route commune : requête simple (text/plain, sans préflight), sans cookie ni Referer. Ne lève jamais.
+	function transporterCommune(w, url, texte) {
+		try {
+			if (!w || typeof w.fetch !== 'function') { return ''; }
+			var p = w.fetch(url, { method: 'POST', mode: 'no-cors', credentials: 'omit', referrerPolicy: 'no-referrer', keepalive: true, headers: { 'Content-Type': 'text/plain' }, body: texte });
+			if (p && typeof p.then === 'function') { p.then(null, function () { /* échec d'envoi ignoré */ }); }
+			return 'fetch';
+		} catch { /* le filet ne lève jamais */ }
+		return '';
+	}
+
 	function creer(w, cfg, envoi) {
 		cfg = cfg || {};
+		var commune = cfg.mode === 'commune';
 		var envoyes = 0;
 		var vus = {};
 		var muet = false;
@@ -65,11 +83,29 @@
 			return Math.min(Math.floor(n), MAX_NOMBRE);
 		}
 
-		// Premier cadre « fichier.js:ligne:colonne » d'une pile : sert à situer, ne part jamais.
+		// Objet de n'importe quel royaume (une erreur née dans une iframe échoue à `instanceof Object`).
+		function objet(x) {
+			return x !== null && (typeof x === 'object' || typeof x === 'function');
+		}
+
+		// Premier cadre positionné (« …:ligne:colonne ») d'une pile, QUELLE QUE SOIT son extension (inline,
+		// <anonymous>, gtag/js?…) : c'est lui qui a levé ; il est classé ensuite, et s'il n'est pas à nous
+		// rien ne part en commune. Les cadres natifs sans position sont sautés. Sert à situer, ne part jamais.
+		// L'en-tête « Nom: message » (V8) est retiré d'abord : un message ne se fait pas passer pour un cadre.
 		function cadre(err) {
-			var pile = err && typeof err.stack === 'string' ? err.stack : '';
-			var m = /((?:[a-z][a-z0-9+.-]*:)?\/\/[^\s()]+?\.js)(?:\?[^\s():]*)?:(\d+):(\d+)/.exec(pile);
-			return m ? { fichier: m[1], ligne: m[2], colonne: m[3] } : {};
+			if (!objet(err)) { return {}; }
+			var pile = typeof err.stack === 'string' ? err.stack : '';
+			var nom = typeof err.name === 'string' ? err.name : '';
+			var msg = typeof err.message === 'string' ? err.message : '';
+			var tete = msg ? nom + ': ' + msg : nom;
+			if (tete && pile.indexOf(tete) === 0) { pile = pile.slice(tete.length); }
+			var lignes = pile.split('\n');
+			for (var i = 0; i < lignes.length; i++) {
+				// V8 « at f (url:l:c) » ou « at url:l:c » ; Firefox/Safari « f@url:l:c ». Position = la dernière de la ligne.
+				var m = /(?:^\s*at\s.*?|@)([^\s()@]+):(\d+):(\d+)\)?\s*$/.exec(lignes[i]);
+				if (m) { return { fichier: m[1], ligne: m[2], colonne: m[3] }; }
+			}
+			return {};
 		}
 
 		function evenement(type, fichier, ligne, colonne, err) {
@@ -90,12 +126,28 @@
 			return ev;
 		}
 
+		// Corps de la route commune : nos erreurs seulement, champs fermés, `ou` = chemin[:ligne:colonne].
+		function corpsCommune(ev) {
+			if (ev.plugin === 'autre' || ev.source.charAt(0) !== '/') { return null; }
+			var c = { code: ev.type === 'rejet' ? 'client_js_rejet' : 'client_js_erreur' };
+			if (ev.type_erreur) { c.type_erreur = ev.type_erreur; }
+			c.ou = ev.source + (ev.ligne !== undefined ? ':' + ev.ligne + (ev.colonne !== undefined ? ':' + ev.colonne : '') : '');
+			c.niveau = 'error';
+			return c;
+		}
+
 		function envoyer(ev) {
 			if (muet || envoyes >= MAX_ENVOIS || !cfg.url) { return; }
+			var corps = commune ? corpsCommune(ev) : ev;
+			if (!corps) { return; }
 			var sig = [ev.type, ev.plugin, ev.source, ev.ligne, ev.colonne].join('|');
 			if (vus[sig]) { return; }
 			vus[sig] = true;
 			envoyes++;
+			if (commune) {
+				try { envoi(cfg.url, JSON.stringify(corps)); } catch { /* idem */ }
+				return;
+			}
 			try {
 				envoi(cfg.url, {
 					method: 'POST',
@@ -113,30 +165,46 @@
 
 		function surErreur(e) {
 			// Écouteur en phase de bouillonnement : les erreurs de chargement de ressource n'arrivent pas ici.
-			if (!e || e.target && e.target !== w) { return; }
-			var err = e.error;
-			var c = cadre(err);
-			envoyer(evenement('erreur', e.filename || c.fichier, e.lineno || c.ligne, e.colno || c.colonne, err));
+			// try : un getter `stack`/`name` qui lève ou un Proxy révoqué ne font jamais lever l'écouteur.
+			try {
+				if (!e || e.target && e.target !== w) { return; }
+				var err = objet(e.error) ? e.error : null;
+				var c = cadre(err);
+				var fichier = e.filename || c.fichier;
+				// La position de la pile ne complète l'événement que si elle porte sur le même fichier.
+				var meme = !e.filename || c.fichier === e.filename;
+				var ligne = e.lineno || (meme ? c.ligne : undefined);
+				var colonne = e.colno || (meme ? c.colonne : undefined);
+				envoyer(evenement('erreur', fichier, ligne, colonne, err));
+			} catch { /* le filet ne lève jamais */ }
 		}
 
 		function surRejet(e) {
-			var err = e && e.reason;
-			var c = cadre(err);
-			envoyer(evenement('rejet', c.fichier, c.ligne, c.colonne, err instanceof Object ? err : null));
+			try {
+				var err = e && objet(e.reason) ? e.reason : null;
+				var c = cadre(err);
+				envoyer(evenement('rejet', c.fichier, c.ligne, c.colonne, err));
+			} catch { /* idem */ }
 		}
 
 		return { evenement: evenement, envoyer: envoyer, surErreur: surErreur, surRejet: surRejet, etat: function () { return { envoyes: envoyes, muet: muet, nonce: nonce }; } };
 	}
 
 	if (typeof module === 'object' && module.exports) {
-		module.exports = { creer: creer, messageAjax: messageAjax };
+		module.exports = { creer: creer, messageAjax: messageAjax, transporterCommune: transporterCommune };
 		return;
 	}
 	if (!racine || (racine.ElevatioR6 && racine.ElevatioR6.version)) { return; }
 	racine.ElevatioR6 = { version: 1, messageAjax: messageAjax };
 	var cfg = racine.ElevatioR6Config;
-	if (!cfg || !cfg.url || typeof racine.fetch !== 'function') { return; }
-	var filet = creer(racine, cfg, function (url, opts) { return racine.fetch(url, opts); });
+	if (!cfg || !cfg.url) { return; }
+	var filet;
+	if (cfg.mode === 'commune') {
+		filet = creer(racine, cfg, function (url, texte) { transporterCommune(racine, url, texte); });
+	} else {
+		if (typeof racine.fetch !== 'function') { return; }
+		filet = creer(racine, cfg, function (url, opts) { return racine.fetch(url, opts); });
+	}
 	racine.addEventListener('error', filet.surErreur);
 	racine.addEventListener('unhandledrejection', filet.surRejet);
 }(typeof window !== 'undefined' ? window : null));

@@ -374,6 +374,116 @@ site( array(), 'subscriber', 7, array(), array( 'elevatio_r6_inscription_ouverte
 verifie( 403 === acces(), 'filtre : autre voie d\'inscription déclarée ouverte → 403' );
 site();
 
+// ---------------------------------------------------------------------------
+// L6c : route commune pour un visiteur non autorisé sur une page publique
+// ---------------------------------------------------------------------------
+verifie( 'https://api.elevatio.fr/v1/erreurs-navigateur' === $C::url_commune( $C::ROUTE_COMMUNE ), 'L6c : route commune du standard R6, acceptée par défaut' );
+verifie( 'https://autre.exemple/v1/x' === $C::url_commune( '  https://autre.exemple/v1/x ' ), 'L6c : autre instance https acceptée, espaces retirés' );
+verifie( 'https://h.exemple:8443/v1/x' === $C::url_commune( 'https://h.exemple:8443/v1/x' ), 'L6c : port explicite accepté' );
+verifie( 'https://api.elevatio.fr/v1/x' === $C::url_commune( "https://api.elevatio.fr/v1/x\n" ), 'L6c : saut de ligne final retiré par trim' );
+foreach ( array(
+	'https://h.exemple:1/v1/x'                         => 'port 1',
+	'https://h.exemple:65535/v1/x'                     => 'port 65535',
+	'https://a-b.c-d.exemple/x'                        => 'tirets internes',
+	'https://' . str_repeat( 'a', 63 ) . '.exemple/x'  => 'label de 63 caractères',
+	'https://h.exemple/v1/..x/.y'                      => 'segments qui commencent par un point',
+	'https://H.Exemple/x'                              => 'hôte en majuscules',
+	'https://h.exemple/'                               => 'chemin racine',
+	'https://a.b/x'                                    => 'labels d\'un caractère',
+) as $url => $cas ) {
+	verifie( $url === $C::url_commune( $url ), "L6c : url_commune accepte : {$cas}" );
+}
+foreach ( array(
+	'http://api.elevatio.fr/v1/erreurs-navigateur'      => 'http',
+	'HTTPS://api.elevatio.fr/v1/erreurs-navigateur'     => 'schéma en majuscules',
+	'https://api.elevatio.fr/v1/erreurs-navigateur?a=1' => 'query',
+	'https://api.elevatio.fr/v1/erreurs-navigateur?'    => 'query vide',
+	'https://api.elevatio.fr/v1/erreurs-navigateur#f'   => 'fragment',
+	'https://u:p@api.elevatio.fr/v1/x'                  => 'identifiants',
+	'https://api.elevatio.fr'                           => 'sans chemin',
+	'https:///v1/x'                                     => 'sans hôte',
+	'//api.elevatio.fr/v1/x'                            => 'sans schéma',
+	'https://api.elevatio.fr/v1/x y'                    => 'espace interne',
+	"https://api.elevatio.fr/v1/x\ny"                   => 'saut de ligne interne',
+	'javascript:alert(1)'                               => 'pseudo-schéma',
+	''                                                  => 'vide',
+	'   '                                               => 'blanc',
+	'https://h.exemple/' . str_repeat( 'a', 200 )       => 'trop long',
+	'https://./x'                                       => 'hôte « . »',
+	'https://-/x'                                       => 'hôte « - »',
+	'https://a..b.exemple/x'                            => 'label vide',
+	'https://.h.exemple/x'                              => 'point en tête',
+	'https://h.exemple./x'                              => 'point final',
+	'https://-a.exemple/x'                              => 'tiret en tête de label',
+	'https://a-.exemple/x'                              => 'tiret en fin de label',
+	'https://' . str_repeat( 'a', 64 ) . '.exemple/x'   => 'label de 64 caractères',
+	'https://localhost/x'                               => 'hôte sans point',
+	'https://127.0.0.1/x'                               => 'IPv4',
+	'https://h.exemple:0/x'                             => 'port 0',
+	'https://h.exemple:65536/x'                         => 'port 65536',
+	'https://h.exemple:99999/x'                         => 'port 99999',
+	'https://h.exemple:08443/x'                         => 'port à zéro de tête',
+	'https://h.exemple:/x'                              => 'port vide',
+	'https://h.exemple/../x'                            => 'segment ..',
+	'https://h.exemple/./x'                             => 'segment .',
+	'https://h.exemple/v1/..'                           => 'segment .. final',
+	'https://h.exemple/v1/.'                            => 'segment . final',
+) as $url => $cas ) {
+	verifie( '' === $C::url_commune( $url ), "L6c : url_commune refuse : {$cas}" );
+}
+foreach ( array( null, false, 0, array( 'https://api.elevatio.fr/v1/erreurs-navigateur' ) ) as $valeur ) {
+	verifie( '' === $C::url_commune( $valeur ), 'L6c : url_commune refuse une non-chaîne (' . gettype( $valeur ) . ')' );
+}
+verifie( 'site' === $C::mode_filet( true, false ) && 'site' === $C::mode_filet( true, true ), 'L6c : autorisé → route du site (L6a), admin ou publique' );
+verifie( 'commune' === $C::mode_filet( false, false ), 'L6c : non autorisé, page publique → route commune' );
+verifie( '' === $C::mode_filet( false, true ), 'L6c : non autorisé, admin → rien' );
+
+// charger_js() de bout en bout : doublures d'enqueue dans doublures-collecte.inc, état statique remis à zéro par réflexion.
+/** Lance charger_js() sur un état neuf ; rend la config injectée (tableau) ou null si rien n'est chargé. */
+function charge( bool $admin ): ?array {
+	foreach ( array( 'branche' => false, 'js_charge' => false, 'url_js' => '', 'version' => '' ) as $nom => $valeur ) {
+		$prop = new ReflectionProperty( 'Elevatio_Collecte_R6_V1', $nom );
+		$prop->setAccessible( true );
+		$prop->setValue( null, $valeur );
+	}
+	Elevatio_Collecte_R6_V1::brancher( 'https://site.exemple/wp-content/plugins/ai-engine-elevatio/assets/js/erreurs-r6.js', '2.0.0' );
+	$GLOBALS['r6_admin']   = $admin;
+	$GLOBALS['r6_scripts'] = array();
+	Elevatio_Collecte_R6_V1::charger_js();
+	if ( array() === $GLOBALS['r6_scripts'] ) {
+		return null;
+	}
+	$inline = $GLOBALS['r6_scripts'][1]['inline'];
+	return json_decode( substr( $inline, strlen( 'window.ElevatioR6Config=' ), -1 ), true );
+}
+$lignes_avant = count( lignes() );
+site( array(), 'subscriber', 0 );
+$cfg = charge( false );
+verifie( is_array( $cfg ) && array( 'mode', 'url', 'plugins', 'base' ) === array_keys( $cfg ), 'L6c : anonyme, page publique → config commune, 4 clés exactement' );
+verifie( is_array( $cfg ) && 'commune' === $cfg['mode'] && $C::ROUTE_COMMUNE === $cfg['url'], 'L6c : mode commune vers la route commune' );
+verifie( is_array( $cfg ) && $C::PLUGINS === $cfg['plugins'] && $C::BASE_DEFAUT === $cfg['base'], 'L6c : liste des plugins et base transmises au filet' );
+verifie( false === strpos( (string) json_encode( $cfg ), 'nonce' ), 'L6c : aucun nonce dans la config commune' );
+verifie( 'elevatio-erreurs-r6' === ( $GLOBALS['r6_scripts'][0]['handle'] ?? '' ) && '2.0.0' === $GLOBALS['r6_scripts'][0]['version'] && 'before' === $GLOBALS['r6_scripts'][1]['ou'], 'L6c : handle unique, version transmise, config avant le script' );
+verifie( null === charge( true ), 'L6c : anonyme en admin → aucun filet' );
+site( array( 'users_can_register' => '1' ), 'subscriber', 7 );
+$cfg = charge( false );
+verifie( is_array( $cfg ) && 'commune' === ( $cfg['mode'] ?? '' ), 'L6c : abonné d\'un site ouvert, page publique → commune' );
+verifie( null === charge( true ), 'L6c : abonné d\'un site ouvert, en admin → aucun filet' );
+site( array(), 'subscriber', 0, array(), array( 'elevatio_r6_route_commune' => static function (): string { return ''; } ) );
+verifie( null === charge( false ), 'L6c : filtre route commune vide → L6c coupé, rien chargé' );
+site( array(), 'subscriber', 0, array(), array( 'elevatio_r6_route_commune' => static function (): string { return 'http://api.elevatio.fr/v1/erreurs-navigateur'; } ) );
+verifie( null === charge( false ), 'L6c : filtre route commune invalide → fermé par défaut' );
+site( array(), 'subscriber', 0, array(), array( 'elevatio_r6_route_commune' => static function (): string { return 'https://autre.exemple/v1/erreurs'; } ) );
+$cfg = charge( false );
+verifie( is_array( $cfg ) && 'https://autre.exemple/v1/erreurs' === $cfg['url'], 'L6c : filtre vers une autre instance de la route' );
+site( array(), 'subscriber', 7 );
+$cfg = charge( false );
+verifie( is_array( $cfg ) && ! array_key_exists( 'mode', $cfg ) && 'nonce-de-test' === $cfg['nonce'] && 'public' === $cfg['page'], 'L6a inchangé : autorisé → route du site avec nonce, sans mode' );
+$cfg = charge( true );
+verifie( is_array( $cfg ) && 'admin' === $cfg['page'], 'L6a inchangé : autorisé en admin → page admin' );
+verifie( count( lignes() ) === $lignes_avant, 'L6c : charger le filet n\'écrit aucune ligne R4' );
+site();
+
 list( $nb_echecs, $nb_total ) = bilan();
 echo $nb_echecs > 0 ? "[KO] collecte R6 : {$nb_echecs}/{$nb_total} en échec\n" : "[OK] collecte R6 : {$nb_total} vérifications\n";
 exit( $nb_echecs > 0 ? 1 : 0 );

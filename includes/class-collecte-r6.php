@@ -10,6 +10,10 @@
  * permission (401), puis callback (schéma 400, débit 429, 204).
  * Standard v0.3, R6 (spec v4) : `source` passe une liste fermée, revérifiée ici. Seul le chemin
  * d'un fichier .js de nos plugins est gardé ; tout le reste devient une catégorie, sans position.
+ * Lot L6c (spec docs/spec-l6c-route-commune-17.md) : un visiteur que permission() refuse, sur une
+ * page publique, reçoit le filet en mode `commune`. Ses erreurs (nos fichiers seulement) partent vers
+ * la route commune de la plateforme (standard v0.3.2 R6), jamais vers ce site. Filtre
+ * `elevatio_r6_route_commune` : '' coupe L6c ; une valeur qui n'est pas https://hôte/chemin aussi.
  *
  * Usage, dans le fichier principal du plugin, après class-journal-r4.php :
  *   require_once __DIR__ . '/includes/class-collecte-r6.php';
@@ -38,6 +42,8 @@ if ( ! class_exists( 'Elevatio_Collecte_R6_V1', false ) ) {
 		const CAPACITE   = 'edit_posts';
 		const DUREE_MIN  = 120;
 		const DUREE_JOUR = 172800;
+		/** Route commune des erreurs navigateur (standard v0.3.2 R6, aristote#10038). */
+		const ROUTE_COMMUNE = 'https://api.elevatio.fr/v1/erreurs-navigateur';
 
 		/** Options WooCommerce qui créent des comptes « client » sans passer par users_can_register. */
 		const OPTIONS_INSCRIPTION_WC = array( 'woocommerce_enable_myaccount_registration', 'woocommerce_enable_signup_and_login_from_checkout' );
@@ -199,23 +205,41 @@ if ( ! class_exists( 'Elevatio_Collecte_R6_V1', false ) ) {
 		}
 
 		public static function charger_js(): void {
-			if ( self::$js_charge || '' === self::$url_js || ! self::permission() ) {
+			if ( self::$js_charge || '' === self::$url_js ) {
+				return;
+			}
+			$admin = is_admin();
+			$mode  = self::mode_filet( self::permission(), $admin );
+			if ( 'site' === $mode ) {
+				$ecran = '';
+				if ( $admin && function_exists( 'get_current_screen' ) ) {
+					$ecran_wp = get_current_screen();
+					$ecran    = $ecran_wp ? self::ecran( (string) $ecran_wp->id ) : '';
+				}
+				$config = array(
+					'url'     => esc_url_raw( rest_url( self::ESPACE . '/journal-client' ) ),
+					'nonce'   => wp_create_nonce( 'wp_rest' ),
+					'page'    => $admin ? 'admin' : 'public',
+					'ecran'   => $ecran,
+					'plugins' => self::PLUGINS,
+					'base'    => self::base_plugins(),
+				);
+			} elseif ( 'commune' === $mode ) {
+				$url = self::url_commune( apply_filters( 'elevatio_r6_route_commune', self::ROUTE_COMMUNE ) );
+				if ( '' === $url ) {
+					return;
+				}
+				// Ni nonce, ni page, ni écran : rien de propre au visiteur (page cachable, R6).
+				$config = array(
+					'mode'    => 'commune',
+					'url'     => $url,
+					'plugins' => self::PLUGINS,
+					'base'    => self::base_plugins(),
+				);
+			} else {
 				return;
 			}
 			self::$js_charge = true;
-			$ecran           = '';
-			if ( is_admin() && function_exists( 'get_current_screen' ) ) {
-				$ecran_wp = get_current_screen();
-				$ecran    = $ecran_wp ? self::ecran( (string) $ecran_wp->id ) : '';
-			}
-			$config = array(
-				'url'     => esc_url_raw( rest_url( self::ESPACE . '/journal-client' ) ),
-				'nonce'   => wp_create_nonce( 'wp_rest' ),
-				'page'    => is_admin() ? 'admin' : 'public',
-				'ecran'   => $ecran,
-				'plugins' => self::PLUGINS,
-				'base'    => self::base_plugins(),
-			);
 			// En tête de page : le filet doit écouter avant que les autres scripts ne s'exécutent.
 			wp_enqueue_script( self::HANDLE, self::$url_js, array(), self::$version, false );
 			wp_add_inline_script( self::HANDLE, 'window.ElevatioR6Config=' . wp_json_encode( $config ) . ';', 'before' );
@@ -224,6 +248,52 @@ if ( ! class_exists( 'Elevatio_Collecte_R6_V1', false ) ) {
 		// ------------------------------------------------------------------
 		// Logique pure (testée sans WordPress : tests/test-collecte-r6.php)
 		// ------------------------------------------------------------------
+
+		/**
+		 * Quel filet charger (L6c) : `site` si permission() est vrai (route du site, L6a) ; `commune` pour
+		 * un visiteur non autorisé sur une page publique ; '' (rien) pour un non-autorisé en admin.
+		 */
+		public static function mode_filet( bool $autorise, bool $admin ): string {
+			if ( $autorise ) {
+				return 'site';
+			}
+			return $admin ? '' : 'commune';
+		}
+
+		/**
+		 * URL de la route commune, ou '' (L6c coupé, fermé par défaut). Acceptée seulement :
+		 * `https://hôte[:port]/chemin`, sans identifiants, query ni fragment, 200 caractères au plus.
+		 * Hôte = nom DNS d'au moins deux labels valides (1 à 63 caractères, ni tiret au bord), dernier label
+		 * non numérique (une IP est refusée) ; port de 1 à 65535 sans zéro de tête ; chemin sans segment `.` ni `..`.
+		 *
+		 * @param mixed $valeur Sortie du filtre `elevatio_r6_route_commune`.
+		 */
+		public static function url_commune( $valeur ): string {
+			if ( ! is_string( $valeur ) ) {
+				return '';
+			}
+			$url = trim( $valeur );
+			if ( '' === $url || strlen( $url ) > 200
+				|| 1 !== preg_match( '#^https://([A-Za-z0-9.-]+)(?::([1-9][0-9]{0,4}))?(/[A-Za-z0-9._~/-]*)$#D', $url, $m ) ) {
+				return '';
+			}
+			$labels = explode( '.', $m[1] );
+			if ( count( $labels ) < 2 || 1 === preg_match( '#^[0-9]+$#D', (string) end( $labels ) ) ) {
+				return '';
+			}
+			foreach ( $labels as $label ) {
+				if ( 1 !== preg_match( '#^[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?$#D', $label ) ) {
+					return '';
+				}
+			}
+			if ( '' !== $m[2] && (int) $m[2] > 65535 ) {
+				return '';
+			}
+			if ( 1 === preg_match( '#/\.{1,2}(?:/|$)#D', $m[3] ) ) {
+				return '';
+			}
+			return $url;
+		}
 
 		/** Connecté, et capable si l'inscription est ouverte (un abonné tout juste inscrit n'écrit pas). */
 		public static function autorise( bool $connecte, bool $inscription_ouverte, bool $capable ): bool {
