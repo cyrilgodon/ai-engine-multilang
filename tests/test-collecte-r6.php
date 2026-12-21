@@ -1,4 +1,5 @@
 <?php
+if ( PHP_SAPI !== 'cli' ) { exit; } // test CLI seulement, jamais servi par le web (ai-engine-tools#17, L10)
 /**
  * Tests de Elevatio_Collecte_R6_V1 (ai-engine-tools#17, L6a). Sans WordPress : doublures dans doublures-collecte.inc.
  * Usage : php tests/test-collecte-r6.php [chemin/vers/includes]  → rc 0 si tout passe.

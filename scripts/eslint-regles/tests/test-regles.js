@@ -9,7 +9,7 @@ const racine = path.resolve(__dirname, '..', '..', '..');
 let eslint;
 try {
 	eslint = require(path.join(racine, 'tools', 'eslint', 'node_modules', 'eslint'));
-} catch (e) {
+} catch {
 	eslint = require('eslint'); // ignore-erreur: repli sur l'eslint du PATH node
 }
 const { RuleTester } = eslint;

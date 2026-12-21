@@ -11,6 +11,26 @@
 (function () {
     'use strict';
 
+    // R6 (ai-engine-tools#17, L10) : module ElevatioR6 v2, ou repli console s'il est absent ou en v1.
+    var R6_REPLI = {
+        messageAjax: function (xhr, defaut) {
+            try {
+                var j = xhr && xhr.responseJSON;
+                var m = (j && j.data && j.data.message) || (j && j.message);
+                return (typeof m === 'string' && m) ? m : defaut;
+            } catch { return defaut; } // ignore-erreur: getter piégé, le texte par défaut suffit
+        },
+        signaler: function (err, code) {
+            // eslint-disable-next-line no-console -- ignore-erreur: repli sans module R6
+            console.error('[R6] ' + code, err);
+        },
+        echecAjax: function (xhr, defaut) {
+            R6_REPLI.signaler(xhr, 'ajax');
+            return R6_REPLI.messageAjax(xhr, defaut);
+        }
+    };
+    var R6 = function () { var r = window.ElevatioR6; return r && typeof r.signaler === 'function' ? r : R6_REPLI; };
+
     /**
      * Configuration et variables globales.
      */
@@ -34,11 +54,8 @@
         },
         warn: (...args) => {
             if (IS_DEBUG) {
-                console.warn(`[AI Engine Multilang v${PLUGIN_VERSION}]`, ...args);
+                console.log(`[AI Engine Multilang v${PLUGIN_VERSION}] [warn]`, ...args);
             }
-        },
-        error: (...args) => {
-            console.error(`[AI Engine Multilang v${PLUGIN_VERSION}]`, ...args);
         },
     };
 
@@ -81,7 +98,7 @@
             log.info('Chatbot name retrieved:', botName);
             return botName;
         } catch (e) {
-            log.error('Error getting chatbot name:', e);
+            R6().signaler(e, 'ml_nom_chatbot');
             return 'Reflexivo';
         }
     }
@@ -179,7 +196,7 @@
                 callback(true);
             });
         } catch (e) {
-            log.error('Error checking active conversation:', e);
+            R6().signaler(e, 'ml_conversation_active');
             callback(false);
         }
     }
@@ -208,7 +225,7 @@
             localStorage.removeItem(COOLDOWN_KEY);
             return false;
         } catch (e) {
-            log.error('Error checking cooldown:', e);
+            R6().signaler(e, 'ml_lecture_delai_alerte');
             return false;
         }
     }
@@ -222,7 +239,7 @@
             localStorage.setItem(COOLDOWN_KEY, cooldownEnd.toString());
             log.info(`Cooldown activated until ${new Date(cooldownEnd).toLocaleTimeString()}`);
         } catch (e) {
-            log.error('Error activating cooldown:', e);
+            R6().signaler(e, 'ml_pose_delai_alerte');
         }
     }
 
@@ -277,7 +294,7 @@
             log.info('Clear button name retrieved:', clearButtonName);
             return clearButtonName;
         } catch (e) {
-            log.error('Error getting Clear button name:', e);
+            R6().signaler(e, 'ml_nom_bouton_effacer');
             return 'Nouvelle conversation'; // Fallback
         }
     }
@@ -396,7 +413,7 @@
         });
 
         if (!btnOk || !overlay) {
-            log.error('Failed to find popup elements!');
+            R6().signaler(new Error('éléments de la popup introuvables'), 'ml_popup_elements_absents');
             return;
         }
 
@@ -485,7 +502,7 @@
             });
 
         } catch (e) {
-            log.error('Error detecting language change:', e);
+            R6().signaler(e, 'ml_detection_changement_langue');
         }
     }
 
@@ -501,7 +518,7 @@
 
         // Vérifier que eaiMLData est disponible
         if (!window.eaiMLData) {
-            log.error('eaiMLData not found! Plugin may not work correctly.');
+            R6().signaler(new Error('eaiMLData absent, le plugin ne peut pas fonctionner'), 'ml_donnees_absentes');
             return;
         }
 

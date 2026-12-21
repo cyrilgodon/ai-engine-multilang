@@ -123,7 +123,7 @@ class EAI_ML_Prompt_Filter implements EAI_Pipeline_Nameable {
 	 */
 	public function init() {
 		// Hook sur mwai_ai_instructions avec priorité 5 (AVANT System Documents qui est à 10)
-		add_filter( 'mwai_ai_instructions', array( $this, 'filter_prompt' ), 5, 2 );
+		add_filter( 'mwai_ai_instructions', Elevatio_Filet_Tiers_V1::filtre( 'ai-engine-multilang', array( $this, 'filter_prompt' ) ), 5, 2 );
 	}
 
 	/**

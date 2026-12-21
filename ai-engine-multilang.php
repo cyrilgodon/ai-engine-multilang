@@ -34,6 +34,8 @@ define( 'EAI_ML_PLUGIN_BASENAME', plugin_basename( __FILE__ ) );
 
 // Journal R4 commun : une erreur = une ligne JSON (ai-engine-tools#17)
 require_once EAI_ML_PLUGIN_DIR . 'includes/class-journal-r4.php';
+// Filet des hooks AI Engine : une levée est journalisée et le filtre rend son repli (ai-engine-tools#17, L10)
+require_once EAI_ML_PLUGIN_DIR . 'includes/class-filet-tiers.php';
 
 require_once EAI_ML_PLUGIN_DIR . 'includes/journal-borne.php';
 // Collecte R6 : les erreurs JS des utilisateurs connectés remontent au journal R4 (ai-engine-tools#17)
@@ -149,7 +151,7 @@ function eai_ml_init() {
 	if ( ! empty( $settings['prompt_filter_enabled'] ) ) {
 		$prompt_filter = EAI_ML_Prompt_Filter::get_instance();
 		$priority = isset( $settings['prompt_filter_priority'] ) ? absint( $settings['prompt_filter_priority'] ) : 5;
-		add_filter( 'mwai_ai_instructions', array( $prompt_filter, 'filter_prompt' ), $priority, 2 );
+		add_filter( 'mwai_ai_instructions', Elevatio_Filet_Tiers_V1::filtre( 'ai-engine-multilang', array( $prompt_filter, 'filter_prompt' ) ), $priority, 2 );
 	}
 }
 add_action( 'plugins_loaded', 'eai_ml_init', 20 ); // Priorité 20 = APRÈS AI Engine (10) et Elevatio (15)
