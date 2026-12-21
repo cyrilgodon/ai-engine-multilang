@@ -118,7 +118,7 @@ async function buildAll() {
 			await buildDev(file);
 			await buildProd(file);
 		} catch (err) {
-			log.error(`Failed to build ${file}`);
+			log.error(`Failed to build ${file}: ${err && err.message ? err.message : String(err)}`);
 			process.exit(1);
 		}
 	}
@@ -150,7 +150,7 @@ function watch() {
 			await buildProd(fileName);
 			log.success(`Rebuilt: ${fileName}`);
 		} catch (err) {
-			log.error(`Failed to rebuild ${fileName}`);
+			log.error(`Failed to rebuild ${fileName}: ${err && err.message ? err.message : String(err)}`);
 		}
 	});
 
@@ -198,7 +198,7 @@ function main() {
 					try {
 						await builder(file);
 					} catch (err) {
-						log.error(`code=build_echec_fichier fichier=${file}`);
+						log.error(`code=build_echec_fichier fichier=${file} cause=${err && err.message ? err.message : String(err)}`);
 						process.exitCode = 1;
 					}
 				}

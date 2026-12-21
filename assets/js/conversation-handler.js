@@ -22,7 +22,6 @@
     const LS_TIMESTAMP_KEY = 'eai_ml_lang_change_timestamp';
     const COOLDOWN_KEY = 'eai_ml_lang_alert_cooldown';
     const COOLDOWN_DURATION = 5 * 60 * 1000; // 5 minutes
-    const RECENT_CHANGE_THRESHOLD = 10 * 1000; // 10 secondes pour détecter changement sur page actuelle
 
     /**
      * Logger personnalisé avec préfixe et version.
@@ -255,33 +254,6 @@
     }
 
     /**
-     * Déterminer si le changement de langue s'est produit sur la page actuelle.
-     *
-     * @returns {boolean} True si changement récent (< 10s), false sinon.
-     */
-    function isRecentLanguageChange() {
-        try {
-            const timestamp = localStorage.getItem(LS_TIMESTAMP_KEY);
-            if (!timestamp) {
-                return false;
-            }
-
-            const now = Date.now();
-            const elapsed = now - parseInt(timestamp, 10);
-
-            if (elapsed < RECENT_CHANGE_THRESHOLD) {
-                log.info('Recent language change detected (on current page)');
-                return true;
-            }
-
-            return false;
-        } catch (e) {
-            log.error('Error checking recent language change:', e);
-            return false;
-        }
-    }
-
-    /**
      * Récupérer le nom du bouton "Clear" traduit depuis les data-params du chatbot.
      * 
      * @returns {string} Nom traduit du bouton Clear (ex: "Nouvelle conversation")
@@ -340,57 +312,6 @@
             ),
             btnOk: langTranslations.btnOk || 'Got it',
         };
-    }
-
-    /**
-     * Effacer le champ de saisie et trigger le bouton "Start over" AI Engine.
-     *
-     * Compatible avec le React d'AI Engine (pas de manipulation directe DOM).
-     */
-    function restartConversation() {
-        log.info('Restarting conversation...');
-
-        try {
-            // 1. Trouver le bouton "Clear" / "Start over" d'AI Engine
-            // Sélecteurs possibles selon version AI Engine
-            const clearButtonSelectors = [
-                '.mwai-chatbot .mwai-clear-button',
-                '.mwai-chatbot .mwai-reset-button',
-                '.mwai-chatbot button[aria-label*="clear"]',
-                '.mwai-chatbot button[aria-label*="restart"]',
-            ];
-
-            let clearButton = null;
-            for (const selector of clearButtonSelectors) {
-                clearButton = document.querySelector(selector);
-                if (clearButton) {
-                    log.info('Clear button found with selector:', selector);
-                    break;
-                }
-            }
-
-            if (clearButton) {
-                // Trigger le clic sur le bouton natif AI Engine
-                clearButton.click();
-                log.info('Clear button clicked');
-            } else {
-                log.warn('Clear button not found, fallback: clear input field only');
-
-                // Fallback : vider uniquement le champ de saisie
-                const inputField = document.querySelector('.mwai-chatbot input[type="text"], .mwai-chatbot textarea');
-                if (inputField) {
-                    inputField.value = '';
-                    log.info('Input field cleared (fallback)');
-                }
-            }
-
-            // 2. Mettre à jour la dernière langue connue
-            localStorage.setItem(LS_KEY, CURRENT_LANG);
-            log.info(`Last language updated to: ${CURRENT_LANG}`);
-
-        } catch (e) {
-            log.error('Error restarting conversation:', e);
-        }
     }
 
     /**
