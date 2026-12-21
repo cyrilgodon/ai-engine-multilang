@@ -48,7 +48,7 @@ if ( ! class_exists( 'Elevatio_Collecte_R6_V1', false ) ) {
 		/** Options WooCommerce qui créent des comptes « client » sans passer par users_can_register. */
 		const OPTIONS_INSCRIPTION_WC = array( 'woocommerce_enable_myaccount_registration', 'woocommerce_enable_signup_and_login_from_checkout' );
 
-		const PLUGINS      = array( 'ai-engine-elevatio', 'ai-engine-audits', 'ai-engine-dynamic-quick-actions', 'ai-engine-multilang', 'ai-engine-message-reactions' );
+		const PLUGINS      = array( 'ai-engine-elevatio', 'ai-engine-audits', 'ai-engine-dynamic-quick-actions', 'ai-engine-multilang', 'ai-engine-message-reactions', 'reflexivo-engagement-tracker' );
 		const TYPES_ERREUR = array( 'Error', 'TypeError', 'ReferenceError', 'SyntaxError', 'RangeError', 'URIError', 'EvalError', 'AggregateError', 'DOMException', 'autre' );
 		const CLES         = array( 'type', 'plugin', 'source', 'ligne', 'colonne', 'type_erreur', 'page', 'ecran' );
 		/** Catégories de `source` quand ce n'est pas un fichier de nos plugins (standard v0.3, R6). */

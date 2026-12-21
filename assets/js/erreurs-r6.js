@@ -7,8 +7,15 @@
  * `source` = liste fermée (standard v0.3 R6) : chemin seul d'un fichier .js de nos plugins sur la
  * même origine, sinon une catégorie (page, extension, blob, data, tiers, autre), sans position.
  * Au plus 5 envois par page, une fois par signature ; muet après 401/403/429 ; ne boucle jamais.
- * Expose window.ElevatioR6.messageAjax(xhr, defaut) : message du serveur (admin-ajax ou REST),
- * sinon le texte par défaut.
+ * Expose window.ElevatioR6 (API version 2, lot L10) :
+ * - messageAjax(xhr, defaut) : message du serveur (admin-ajax ou REST), sinon le texte par défaut ;
+ * - signaler(err, code) : une erreur ATTRAPÉE remonte comme une erreur non attrapée, située au SITE D'APPEL
+ *   (premier cadre de la pile hors de ce module), jamais au point de levée (jQuery, module) ; au plus 4 envois,
+ *   le 5e reste au filet ; écrit aussi console.error ; `code` ne sert qu'à la console ;
+ * - echecAjax(xhr, defaut) : rend messageAjax ; signale l'échec sauf si le corps porte data.correlation
+ *   (le filet serveur L4 l'a déjà journalisé) ; un statut 0 après pagehide (sortie de page) n'est pas signalé.
+ * L'appelant appelle signaler/echecAjax DIRECTEMENT (jamais via une fonction locale qui les enveloppe).
+ * Spec : docs/spec-l10-reste-17.md (dépôt ai-engine-tools).
  *
  * COPIE IDENTIQUE dans chaque plugin (source canonique : ai-engine-elevatio-project,
  * ai-engine-elevatio/assets/js/erreurs-r6.js). Handle unique : elevatio-erreurs-r6.
@@ -27,13 +34,28 @@
 	var MAX_NOMBRE = 1000000;
 	var MAX_SOURCE = 120;
 	var SEGMENT = '[A-Za-z0-9_-][A-Za-z0-9._-]*';
+	// Cadre de ce module (toute copie, minifiée ou non) : sauté pour situer un signalement au site d'appel.
+	var MODULE = /\/erreurs-r6(?:\.min)?\.js(?:[?#].*)?$/;
 	var TYPES = ['Error', 'TypeError', 'ReferenceError', 'SyntaxError', 'RangeError', 'URIError', 'EvalError', 'AggregateError', 'DOMException'];
 
 	function messageAjax(xhr, defaut) {
-		var j = xhr && xhr.responseJSON;
-		var data = j && j.data;
-		var m = (data && data.message) || (j && j.message);
-		return (typeof m === 'string' && m) ? m : defaut;
+		try {
+			var j = xhr && xhr.responseJSON;
+			var data = j && j.data;
+			var m = (data && data.message) || (j && j.message);
+			return (typeof m === 'string' && m) ? m : defaut;
+		} catch { return defaut; } // ignore-erreur: getter piégé, le texte par défaut suffit
+	}
+
+	// Premier cadre positionné (« …:ligne:colonne ») d'une pile, en sautant ceux dont le fichier vérifie `sauter`.
+	// V8 « at f (url:l:c) » ou « at url:l:c » ; Firefox/Safari « f@url:l:c ». Position = la dernière de la ligne.
+	function premierCadre(pile, sauter) {
+		var lignes = pile.split('\n');
+		for (var i = 0; i < lignes.length; i++) {
+			var m = /(?:^\s*at\s.*?|@)([^\s()@]+):(\d+):(\d+)\)?\s*$/.exec(lignes[i]);
+			if (m && !(sauter && sauter.test(m[1]))) { return { fichier: m[1], ligne: m[2], colonne: m[3] }; }
+		}
+		return {};
 	}
 
 	// Route commune : requête simple (text/plain, sans préflight), sans cookie ni Referer. Ne lève jamais.
@@ -41,9 +63,9 @@
 		try {
 			if (!w || typeof w.fetch !== 'function') { return ''; }
 			var p = w.fetch(url, { method: 'POST', mode: 'no-cors', credentials: 'omit', referrerPolicy: 'no-referrer', keepalive: true, headers: { 'Content-Type': 'text/plain' }, body: texte });
-			if (p && typeof p.then === 'function') { p.then(null, function () { /* échec d'envoi ignoré */ }); }
+			if (p && typeof p.then === 'function') { p.then(null, function () { /* ignore-erreur: échec d'envoi, le filet ne boucle jamais */ }); }
 			return 'fetch';
-		} catch { /* le filet ne lève jamais */ }
+		} catch { /* ignore-erreur: le filet ne lève jamais */ }
 		return '';
 	}
 
@@ -67,7 +89,7 @@
 			if (/^data:/i.test(s)) { return { source: 'data' }; }
 			if (/^[a-z-]*extension:/i.test(s)) { return { source: 'extension' }; }
 			var u;
-			try { u = new URL(s, w.location.href); } catch { return { source: 'autre' }; }
+			try { u = new URL(s, w.location.href); } catch { return { source: 'autre' }; } // ignore-erreur: URL illisible = catégorie autre
 			if (u.protocol !== 'http:' && u.protocol !== 'https:') { return { source: 'autre' }; }
 			if (u.origin !== w.location.origin) { return { source: 'tiers' }; }
 			var m = motif ? motif.exec(u.pathname) : null;
@@ -99,13 +121,13 @@
 			var msg = typeof err.message === 'string' ? err.message : '';
 			var tete = msg ? nom + ': ' + msg : nom;
 			if (tete && pile.indexOf(tete) === 0) { pile = pile.slice(tete.length); }
-			var lignes = pile.split('\n');
-			for (var i = 0; i < lignes.length; i++) {
-				// V8 « at f (url:l:c) » ou « at url:l:c » ; Firefox/Safari « f@url:l:c ». Position = la dernière de la ligne.
-				var m = /(?:^\s*at\s.*?|@)([^\s()@]+):(\d+):(\d+)\)?\s*$/.exec(lignes[i]);
-				if (m) { return { fichier: m[1], ligne: m[2], colonne: m[3] }; }
-			}
-			return {};
+			return premierCadre(pile, null);
+		}
+
+		// Site d'appel d'un signalement : premier cadre hors de ce module. Sans pile : {} (source « autre »).
+		function cadreAppel() {
+			var pile = new Error().stack;
+			return typeof pile === 'string' ? premierCadre(pile, MODULE) : {};
 		}
 
 		function evenement(type, fichier, ligne, colonne, err) {
@@ -136,8 +158,9 @@
 			return c;
 		}
 
-		function envoyer(ev) {
-			if (muet || envoyes >= MAX_ENVOIS || !cfg.url) { return; }
+		// `signale` : erreur attrapée, bornée à MAX_ENVOIS - 1 pour laisser le dernier envoi au filet.
+		function envoyer(ev, signale) {
+			if (muet || envoyes >= (signale ? MAX_ENVOIS - 1 : MAX_ENVOIS) || !cfg.url) { return; }
 			var corps = commune ? corpsCommune(ev) : ev;
 			if (!corps) { return; }
 			var sig = [ev.type, ev.plugin, ev.source, ev.ligne, ev.colonne].join('|');
@@ -145,7 +168,7 @@
 			vus[sig] = true;
 			envoyes++;
 			if (commune) {
-				try { envoi(cfg.url, JSON.stringify(corps)); } catch { /* idem */ }
+				try { envoi(cfg.url, JSON.stringify(corps)); } catch { /* ignore-erreur: le filet ne lève jamais */ }
 				return;
 			}
 			try {
@@ -159,8 +182,8 @@
 					var frais = r && r.headers && typeof r.headers.get === 'function' ? r.headers.get('X-WP-Nonce') : null;
 					if (frais) { nonce = frais; }
 					if (r && (r.status === 401 || r.status === 403 || r.status === 429)) { muet = true; }
-				}, function () { /* échec d'envoi ignoré : le filet ne boucle jamais */ });
-			} catch { /* idem : le filet ne lève jamais */ }
+				}, function () { /* ignore-erreur: échec d'envoi, le filet ne boucle jamais */ });
+			} catch { /* ignore-erreur: le filet ne lève jamais */ }
 		}
 
 		function surErreur(e) {
@@ -176,7 +199,7 @@
 				var ligne = e.lineno || (meme ? c.ligne : undefined);
 				var colonne = e.colno || (meme ? c.colonne : undefined);
 				envoyer(evenement('erreur', fichier, ligne, colonne, err));
-			} catch { /* le filet ne lève jamais */ }
+			} catch { /* ignore-erreur: le filet ne lève jamais */ }
 		}
 
 		function surRejet(e) {
@@ -184,27 +207,73 @@
 				var err = e && objet(e.reason) ? e.reason : null;
 				var c = cadre(err);
 				envoyer(evenement('rejet', c.fichier, c.ligne, c.colonne, err));
-			} catch { /* idem */ }
+			} catch { /* ignore-erreur: le filet ne lève jamais */ }
 		}
 
-		return { evenement: evenement, envoyer: envoyer, surErreur: surErreur, surRejet: surRejet, etat: function () { return { envoyes: envoyes, muet: muet, nonce: nonce }; } };
+		function consigner(err, code) {
+			try {
+				var c = w && w.console;
+				// eslint-disable-next-line no-console -- ignore-erreur: sortie console du filet (le signal part au serveur)
+				if (c && typeof c.error === 'function') { c.error('[elevatio-r6] ' + (typeof code === 'string' ? code : 'erreur'), err); }
+			} catch { /* ignore-erreur: la console ne fait jamais lever le filet */ }
+		}
+
+		// Erreur attrapée : console + envoi situé au site d'appel. Ne lève jamais.
+		function signaler(err, code) {
+			consigner(err, code);
+			try {
+				var c = cadreAppel();
+				envoyer(evenement('erreur', c.fichier, c.ligne, c.colonne, objet(err) ? err : null), true);
+			} catch { /* ignore-erreur: le filet ne lève jamais */ }
+		}
+
+		// Échec ajax : message pour l'écran ; signal sauf si le serveur l'a déjà journalisé (data.correlation).
+		function echecAjax(xhr, defaut) {
+			var message = messageAjax(xhr, defaut);
+			try {
+				var j = xhr && xhr.responseJSON;
+				var corr = j && j.data && j.data.correlation;
+				if (typeof corr === 'string' && corr) { return message; }
+				var statut = nombre(xhr && xhr.status);
+				if (statut === undefined) { statut = 0; }
+				if (statut === 0 && sortie) { return message; }
+				var err = new Error('ajax_' + statut);
+				consigner(err, 'ajax_' + statut);
+				var c = cadreAppel();
+				envoyer(evenement('erreur', c.fichier, c.ligne, c.colonne, err), true);
+			} catch { /* ignore-erreur: le filet ne lève jamais */ }
+			return message;
+		}
+
+		var sortie = false;
+
+		return {
+			evenement: evenement, envoyer: envoyer, surErreur: surErreur, surRejet: surRejet,
+			signaler: signaler, echecAjax: echecAjax,
+			sortir: function () { sortie = true; },
+			etat: function () { return { envoyes: envoyes, muet: muet, nonce: nonce, sortie: sortie }; }
+		};
 	}
 
 	if (typeof module === 'object' && module.exports) {
-		module.exports = { creer: creer, messageAjax: messageAjax, transporterCommune: transporterCommune };
+		module.exports = { creer: creer, messageAjax: messageAjax, transporterCommune: transporterCommune, premierCadre: premierCadre };
 		return;
 	}
 	if (!racine || (racine.ElevatioR6 && racine.ElevatioR6.version)) { return; }
-	racine.ElevatioR6 = { version: 1, messageAjax: messageAjax };
 	var cfg = racine.ElevatioR6Config;
-	if (!cfg || !cfg.url) { return; }
-	var filet;
-	if (cfg.mode === 'commune') {
-		filet = creer(racine, cfg, function (url, texte) { transporterCommune(racine, url, texte); });
-	} else {
-		if (typeof racine.fetch !== 'function') { return; }
-		filet = creer(racine, cfg, function (url, opts) { return racine.fetch(url, opts); });
+	var filet = null;
+	if (cfg && cfg.url) {
+		if (cfg.mode === 'commune') {
+			filet = creer(racine, cfg, function (url, texte) { transporterCommune(racine, url, texte); });
+		} else if (typeof racine.fetch === 'function') {
+			filet = creer(racine, cfg, function (url, opts) { return racine.fetch(url, opts); });
+		}
 	}
+	// Sans filet (pas de config, pas d'url, pas de fetch) : signaler et echecAjax écrivent en console seulement.
+	var api = filet || creer(racine, {}, null);
+	racine.ElevatioR6 = { version: 2, messageAjax: messageAjax, signaler: api.signaler, echecAjax: api.echecAjax };
+	if (!filet) { return; }
 	racine.addEventListener('error', filet.surErreur);
 	racine.addEventListener('unhandledrejection', filet.surRejet);
+	racine.addEventListener('pagehide', filet.sortir);
 }(typeof window !== 'undefined' ? window : null));
