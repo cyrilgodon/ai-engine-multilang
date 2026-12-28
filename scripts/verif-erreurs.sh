@@ -35,7 +35,20 @@ for f in "${FICHIERS[@]}"; do
 		*.sh|*/hooks/*) SH+=("${f}") ;;
 	esac
 done
-echo "[INFO] fichiers contrôlés : php=${#PHP[@]} js=${#JS[@]} sh=${#SH[@]}"
+# JS construits (ai-engine-tools#56) : dist/ et *.min.js restent hors ESLint (sorties de build),
+# mais un fichier suivi et cassé n'était vu par aucun contrôle avant le navigateur : syntaxe seule.
+JS_BUILD_MOTIF='(^|/)dist/.*\.js$|\.min\.js$'
+JS_BUILD_EXCLU='(^|/)(node_modules|vendor)/'
+if [ "${1:-}" = "--tout" ]; then
+	mapfile -t JS_BUILD < <(git ls-files | grep -E "${JS_BUILD_MOTIF}" | grep -vE "${JS_BUILD_EXCLU}" || [ $? -eq 1 ])
+else
+	mapfile -t JS_BUILD < <(git diff --name-only --diff-filter=ACMR "${BASE}" HEAD | grep -E "${JS_BUILD_MOTIF}" | grep -vE "${JS_BUILD_EXCLU}" || [ $? -eq 1 ])
+fi
+for f in "${JS_BUILD[@]}"; do
+	[ -f "${f}" ] || continue
+	node --check "${f}" >/dev/null 2>&1 || echec "js_build_syntaxe fichier=${f}"
+done
+echo "[INFO] fichiers contrôlés : php=${#PHP[@]} js=${#JS[@]} sh=${#SH[@]} js_build=${#JS_BUILD[@]}"
 
 # Encodage : un fichier UTF-16 échappe à grep et aux linters (piège de l'audit #17).
 for f in "${PHP[@]}" "${JS[@]}" "${SH[@]}"; do
