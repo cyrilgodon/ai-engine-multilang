@@ -1,4 +1,5 @@
 <?php
+if ( PHP_SAPI !== 'cli' ) { exit; } // test CLI seulement, jamais servi par le web (ai-engine-tools#17, L10)
 /**
  * Tests de Elevatio_Collecte_R6_V1 (ai-engine-tools#17, L6a). Sans WordPress : doublures dans doublures-collecte.inc.
  * Usage : php tests/test-collecte-r6.php [chemin/vers/includes]  → rc 0 si tout passe.
@@ -446,7 +447,7 @@ function charge( bool $admin ): ?array {
 		$prop->setAccessible( true );
 		$prop->setValue( null, $valeur );
 	}
-	Elevatio_Collecte_R6_V1::brancher( 'https://site.exemple/wp-content/plugins/ai-engine-elevatio/assets/js/erreurs-r6.js', '2.0.0' );
+	Elevatio_Collecte_R6_V1::brancher( 'https://site.exemple/wp-content/plugins/ai-engine-elevatio/assets/js/erreurs-r6.js', '3.0.0' );
 	$GLOBALS['r6_admin']   = $admin;
 	$GLOBALS['r6_scripts'] = array();
 	Elevatio_Collecte_R6_V1::charger_js();
@@ -463,7 +464,7 @@ verifie( is_array( $cfg ) && array( 'mode', 'url', 'plugins', 'base' ) === array
 verifie( is_array( $cfg ) && 'commune' === $cfg['mode'] && $C::ROUTE_COMMUNE === $cfg['url'], 'L6c : mode commune vers la route commune' );
 verifie( is_array( $cfg ) && $C::PLUGINS === $cfg['plugins'] && $C::BASE_DEFAUT === $cfg['base'], 'L6c : liste des plugins et base transmises au filet' );
 verifie( false === strpos( (string) json_encode( $cfg ), 'nonce' ), 'L6c : aucun nonce dans la config commune' );
-verifie( 'elevatio-erreurs-r6' === ( $GLOBALS['r6_scripts'][0]['handle'] ?? '' ) && '2.0.0' === $GLOBALS['r6_scripts'][0]['version'] && 'before' === $GLOBALS['r6_scripts'][1]['ou'], 'L6c : handle unique, version transmise, config avant le script' );
+verifie( 'elevatio-erreurs-r6' === ( $GLOBALS['r6_scripts'][0]['handle'] ?? '' ) && '3.0.0' === $GLOBALS['r6_scripts'][0]['version'] && 'before' === $GLOBALS['r6_scripts'][1]['ou'], 'L6c : handle unique, version transmise, config avant le script' );
 verifie( null === charge( true ), 'L6c : anonyme en admin → aucun filet' );
 site( array( 'users_can_register' => '1' ), 'subscriber', 7 );
 $cfg = charge( false );

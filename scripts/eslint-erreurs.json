@@ -5,6 +5,22 @@
 	"rules": {
 		"no-empty": ["error", { "allowEmptyCatch": false }],
 		"no-unused-vars": ["error", { "vars": "local", "args": "none", "caughtErrors": "all" }],
-		"prefer-promise-reject-errors": "error"
-	}
+		"prefer-promise-reject-errors": "error",
+		"no-console": ["error", { "allow": ["log", "info", "debug"] }],
+		"no-restricted-syntax": ["error",
+			{
+				"selector": "MemberExpression[object.type='MemberExpression'][object.property.name='console'][property.name=/^(error|warn)$/]",
+				"message": "console.error/warn via un objet : signaler(e, code) du module R6 (R7 #17)"
+			}
+		],
+		"erreur-sans-remontee": "error",
+		"ajax-sans-echec": "error",
+		"promesse-flottante": "error"
+	},
+	"overrides": [
+		{
+			"files": ["**/build*.js", "**/convert-pdf.js", "**/scripts/**", "**/tests/**"],
+			"rules": { "no-console": "off", "no-restricted-syntax": "off", "erreur-sans-remontee": "off" }
+		}
+	]
 }

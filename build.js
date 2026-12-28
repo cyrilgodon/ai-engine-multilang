@@ -206,11 +206,17 @@ function main() {
 			break;
 
 		case '--all':
-			buildAll();
+			buildAll().catch((err) => {
+				log.error(`code=build_echec cause=${err && err.message ? err.message : String(err)}`);
+				process.exitCode = 1;
+			});
 			break;
 
 		case '--watch':
-			buildAll().then(() => watch());
+			buildAll().then(() => watch()).catch((err) => {
+				log.error(`code=build_echec cause=${err && err.message ? err.message : String(err)}`);
+				process.exitCode = 1;
+			});
 			break;
 
 		case '--clean':

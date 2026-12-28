@@ -1,4 +1,5 @@
 <?php
+if ( PHP_SAPI !== 'cli' ) { exit; } // test CLI seulement, jamais servi par le web (ai-engine-tools#17, L10)
 /**
  * Tests de eai_ml_avertir_borne() (ai-engine-tools#17, L6). Sans WordPress, sans dépendance.
  * Usage : php tests/test-journal-borne.php  → rc 0 si tout passe.

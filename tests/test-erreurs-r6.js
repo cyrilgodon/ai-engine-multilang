@@ -301,20 +301,76 @@ function erreurEv(fichier, ligne, colonne, err) {
 	}
 	var CCv = { mode: 'commune', url: CC.url, plugins: ['ai-engine-elevatio'], base: '/wp-content/plugins' };
 	var p1 = page(CCv, true);
-	verifie(p1.ecoute.error === 1 && p1.ecoute.unhandledrejection === 1 && p1.win.ElevatioR6.version === 1 && typeof p1.win.ElevatioR6.messageAjax === 'function', 'mise en route commune : 2 écouteurs, ElevatioR6 exposé');
+	verifie(p1.ecoute.error === 1 && p1.ecoute.unhandledrejection === 1 && p1.win.ElevatioR6.version === 2 && typeof p1.win.ElevatioR6.messageAjax === 'function' && typeof p1.win.ElevatioR6.signaler === 'function' && typeof p1.win.ElevatioR6.echecAjax === 'function' && p1.ecoute.pagehide === 1, 'mise en route commune : 2 écouteurs, ElevatioR6 exposé');
 	verifie(p1.appels.length === 1 && p1.appels[0].url === CC.url && p1.appels[0].opts.mode === 'no-cors' && p1.appels[0].opts.credentials === 'omit', 'mise en route commune : erreur → fetch no-cors sans cookie');
 	var p2 = page(CCv, false);
 	verifie(p2.appels.length === 0, 'mise en route commune sans fetch : rien ne part (jamais sendBeacon), sans lever');
 	var p3 = page({ url: '/wp-json/x', nonce: 'n', plugins: ['ai-engine-elevatio'], base: '/wp-content/plugins', page: 'public' }, true);
 	verifie(p3.appels.length === 1 && p3.appels[0].url === '/wp-json/x' && p3.appels[0].opts.headers['X-WP-Nonce'] === 'n', 'mise en route L6a : route du site avec nonce');
 	var p4 = page({ url: '/wp-json/x', plugins: [] }, false);
-	verifie(!p4.ecoute.error && p4.win.ElevatioR6.version === 1, 'mise en route L6a sans fetch : aucun écouteur, messageAjax exposé');
+	verifie(!p4.ecoute.error && p4.win.ElevatioR6.version === 2, 'mise en route L6a sans fetch : aucun écouteur, API v2 exposée');
+	var leveP = false;
+	try { p4.win.ElevatioR6.signaler(new Error('x'), 'c'); p5ApiTest(p4.win); } catch { leveP = true; }
+	verifie(!leveP && p4.appels.length === 0, 'sans filet : signaler et echecAjax ne lèvent pas et n\'envoient rien');
+	function p5ApiTest(win) { win.ElevatioR6.echecAjax({ status: 0 }, 'D'); }
 	var p5 = page(undefined, true);
 	var p6 = page({ mode: 'commune', plugins: [] }, true);
 	verifie(!p5.ecoute.error && !p6.ecoute.error, 'mise en route sans config ou sans url : aucun écouteur');
 	var p7 = page(CCv, true, true);
 	verifie(!p7.ecoute.error && p7.appels.length === 0, 'mise en route : un filet déjà chargé (autre copie) → aucun second écouteur');
 	await new Promise(function (r) { setImmediate(r); });
+
+	// 15. signaler et echecAjax (L10) : situés au site d'appel, bornés à 4, jamais de levée.
+	// Appelant simulé : un script de notre plugin, exécuté sous son URL (la pile porte ce fichier).
+	function appelant(fichier, corps) {
+		return vm.runInNewContext('(function (R6) {\n' + corps + '\n})', {}, { filename: fichier });
+	}
+	var A = B + 'ai-engine-elevatio/assets/js/discussions-manager.js';
+	var b15 = banc();
+	var deuxSites = appelant(A, 'R6.signaler(new TypeError("valeur du client"), "c1");\nR6.signaler("chaîne libre", "c2");');
+	deuxSites(b15.filet);
+	verifie(b15.envois.length === 2, 'signaler : 2 sites d\'un même fichier → 2 signatures');
+	var s1 = b15.envois[0] ? b15.envois[0].corps : {};
+	var s2 = b15.envois[1] ? b15.envois[1].corps : {};
+	verifie(s1.source === P + 'ai-engine-elevatio/assets/js/discussions-manager.js' && s1.ligne === 2 && s1.type === 'erreur' && s1.type_erreur === 'TypeError', 'signaler : position = site d\'appel (ligne 2), type_erreur gardé');
+	verifie(s2.ligne === 3 && s2.type_erreur === undefined, 'signaler d\'une chaîne : site d\'appel, sans type_erreur');
+	verifie(b15.envois.every(function (e) { return e.opts.body.indexOf('valeur du client') < 0 && e.opts.body.indexOf('chaîne libre') < 0 && e.opts.body.indexOf('c1') < 0 && e.opts.body.indexOf(' at ') < 0; }), 'signaler : ni message, ni code, ni pile dans le corps');
+	// Erreur née dans jQuery (tiers) : la position reste celle de l'appel.
+	var b15b = banc();
+	var tiers = new Error('x');
+	tiers.stack = 'Error: x\n    at k (https://site.exemple/wp-includes/js/jquery/jquery.min.js:2:100)';
+	appelant(A, 'R6.signaler(arguments[1]);')(b15b.filet, tiers);
+	verifie(b15b.envois.length === 1 && b15b.envois[0].corps.source === P + 'ai-engine-elevatio/assets/js/discussions-manager.js', 'signaler : erreur levée dans jQuery → située à l\'appel, pas dans jQuery');
+	// Borne : 4 signalements au plus, le 5e envoi reste au filet.
+	var b15c = banc();
+	var rafale = appelant(A, 'R6.signaler(new Error("a"));\nR6.signaler(new Error("b"));\nR6.signaler(new Error("c"));\nR6.signaler(new Error("d"));\nR6.signaler(new Error("e"));\nR6.signaler(new Error("f"));');
+	rafale(b15c.filet);
+	verifie(b15c.envois.length === 4, 'signaler : au plus 4 envois');
+	b15c.filet.surErreur(erreurEv(B + 'ai-engine-elevatio/a.js', 9, 9, new Error('z')));
+	verifie(b15c.envois.length === 5, 'le 5e envoi reste à une erreur non attrapée');
+	// echecAjax.
+	var b15d = banc();
+	var aj = appelant(A, 'return [\nR6.echecAjax({ status: 500, responseJSON: { success: false, data: { erreur: "erreur_interne", correlation: "k1", message: "Erreur interne (réf. k1)." } } }, "D"),\nR6.echecAjax({ status: 403, responseJSON: -1, responseText: "-1" }, "D"),\nR6.echecAjax({ status: 0 }, "Réseau"),\nR6.echecAjax({ status: 400, responseJSON: { code: "rest_cookie_invalid_nonce", message: "M", data: { status: 403 } } }, "D")\n];');
+	var rendus = aj(b15d.filet);
+	verifie(rendus[0] === 'Erreur interne (réf. k1).' && rendus[1] === 'D' && rendus[2] === 'Réseau' && rendus[3] === 'M', 'echecAjax : rend le message du serveur, sinon le défaut');
+	verifie(b15d.envois.length === 3, 'echecAjax : rien si data.correlation (déjà au journal), signal pour -1, statut 0 et erreur REST du cœur');
+	verifie(b15d.envois.map(function (e) { return e.corps.ligne; }).join(',') === '4,5,6', 'echecAjax : chaque appel situé à sa ligne');
+	verifie(b15d.envois.every(function (e) { return e.opts.body.indexOf('ajax_') < 0 && e.opts.body.indexOf('k1') < 0; }), 'echecAjax : ni statut ni corrélation dans le corps');
+	var b15e = banc();
+	b15e.filet.sortir();
+	appelant(A, 'R6.echecAjax({ status: 0 }, "D");\nR6.echecAjax({ status: 502 }, "D");')(b15e.filet);
+	verifie(b15e.envois.length === 1 && b15e.envois[0].corps.ligne === 3, 'echecAjax : statut 0 après pagehide ignoré, 502 signalé');
+	// Jamais de levée, même sur des entrées piégées.
+	var leve15 = false;
+	try {
+		b15.filet.signaler(piege); b15.filet.signaler(rev.proxy); b15.filet.signaler(null); b15.filet.signaler(undefined, {});
+		b15.filet.echecAjax(piege, 'D'); b15.filet.echecAjax(rev.proxy, 'D'); b15.filet.echecAjax(null, 'D');
+	} catch { leve15 = true; }
+	verifie(!leve15, 'signaler et echecAjax : getter qui lève, Proxy révoqué, null → jamais de levée');
+	verifie(b15.filet.echecAjax(rev.proxy, 'D') === 'D', 'echecAjax : entrée piégée → texte par défaut');
+	// Copie minifiée du module sautée aussi.
+	var pc = R6.premierCadre('Error\n    at s (' + B + 'ai-engine-audits/assets/js/erreurs-r6.min.js?ver=3:1:50)\n    at f (' + A + ':10:2)', /\/erreurs-r6(?:\.min)?\.js(?:[?#].*)?$/);
+	verifie(pc.ligne === '10', 'cadre du module (copie minifiée, autre plugin) sauté');
 
 	// 10. messageAjax.
 	var M = R6.messageAjax;

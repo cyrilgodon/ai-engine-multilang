@@ -54,7 +54,7 @@ class EAI_ML_QA_Translator {
 	 */
 	public function init() {
 		// Priorité 999 pour être sûr d'être exécuté EN DERNIER
-		add_filter( 'mwai_chatbot_shortcuts', array( $this, 'translate_quick_actions' ), 999, 2 );
+		add_filter( 'mwai_chatbot_shortcuts', Elevatio_Filet_Tiers_V1::filtre( 'ai-engine-multilang', array( $this, 'translate_quick_actions' ) ), 999, 2 );
 	}
 
 	/**

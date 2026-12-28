@@ -1,4 +1,5 @@
 <?php
+if ( PHP_SAPI !== 'cli' ) { exit; } // test CLI seulement, jamais servi par le web (ai-engine-tools#17, L10)
 /**
  * Tests du journal R4 commun (ai-engine-tools#17, lot L3). Sans WordPress, sans dépendance.
  * Usage : php tests/test-journal-r4.php [chemin/vers/class-journal-r4.php]  → rc 0 si tout passe.

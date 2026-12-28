@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Contrôles statiques R7 du standard gestion des erreurs (ai-engine-tools#17, lot L8).
+# Contrôles statiques R7 du standard gestion des erreurs (ai-engine-tools#17, lots L8 et L10).
 #
 # Appelé par le hook pre-push versionné (scripts/hooks/pre-push) et, à terme, par la CI.
 # Cliquet : par défaut, seuls les fichiers modifiés depuis la base (merge-base avec
@@ -122,6 +122,52 @@ for f in "${PHP[@]}"; do
 	[ "${api}" = "${JOURNAL_V1_API}" ] \
 		|| echec "php_journal_v1_api_modifiee fichier=${f} (API publique figée : créer Elevatio_Journal_R4_V2)"
 done
+# Même règle pour le filet des hooks d'un tiers (L10, D3) : copies dans plusieurs plugins, API figée.
+FILET_TIERS_V1_EMPREINTE=46326c80cdf3b4f31e1685f53acc28f0f1477f72720f3e863d0fc3716718c9e5
+for f in "${PHP[@]}"; do
+	case "${f}" in
+		*class-filet-tiers.php) ;;
+		*) continue ;;
+	esac
+	grep -q "class Elevatio_Filet_Tiers_V1\b" -- "${f}" || continue
+	api=$(grep -E '^[[:space:]]*public[[:space:]]+(static[[:space:]]+)?function[[:space:]]' -- "${f}" \
+		| sed -E 's/[[:space:]]+/ /g; s/^ //; s/ ?\{ ?$//' | LC_ALL=C sort | sha256sum | cut -c1-64)
+	[ "${api}" = "${FILET_TIERS_V1_EMPREINTE}" ] \
+		|| echec "php_filet_tiers_v1_api_modifiee fichier=${f} (API publique figée : créer Elevatio_Filet_Tiers_V2)"
+done
+# PHP : un hook d'AI Engine (mwai*) passe par un filet (R3/R7, L10 D3). Un filtre lève sans casser
+# la chaîne du tiers : add_filter( 'mwai…', Elevatio_Filet_Tiers_V1::filtre( … ) ). Une action :
+# add_action( 'mwai…', Elevatio_Filet_R5_V1::observateur( … ) ). L'appel est lu jusqu'à son « ; »,
+# même sur plusieurs lignes ; les commentaires et tests/ sont sautés.
+for f in "${PHP[@]}"; do
+	case "${f}" in
+		tests/*|*/tests/*|archives/*|*/archives/*) continue ;;
+	esac
+	while IFS=: read -r l genre; do
+		echec "php_hook_tiers_sans_filet fichier=${f}:${l} (${genre})"
+	done < <(awk '
+		function evaluer(   b, sorte, attendu) {
+			b = buf
+			gsub(/[[:space:]]+/, " ", b)
+			if (b ~ /ignore-erreur:/) return
+			if (b !~ /add_(filter|action) ?\( ?["\047]mwai/) return
+			sorte = (b ~ /add_filter ?\(/) ? "filter" : "action"
+			sub(/^.*add_(filter|action) ?\( ?["\047][^"\047]*["\047] ?, ?/, "", b)
+			attendu = (sorte == "filter") ? "Elevatio_Filet_Tiers_V1::filtre" : "Elevatio_Filet_R5_V1::observateur"
+			if (index(b, attendu " (") != 1 && index(b, attendu "(") != 1 && index(b, "\\" attendu "(") != 1) {
+				print debut ":" sorte " sans " attendu
+			}
+		}
+		{
+			if (buf == "") {
+				if ($0 ~ /^[[:space:]]*(\*|\/\/|#|\/\*)/) next
+				if ($0 !~ /add_(filter|action)[[:space:]]*\(/) next
+				debut = NR
+			}
+			buf = buf " " $0
+			if ($0 ~ /;/) { evaluer(); buf = "" }
+		}' "./${f}")
+done
 # PHPStan niveau 5 + stubs WordPress (outillage isolé dans tools/phpstan/, jamais embarqué).
 # Analyse tout le dépôt (une modification peut casser un autre fichier) ; la dette connue
 # vit dans phpstan-baseline.neon : toute erreur hors baseline est refusée (cliquet).
@@ -153,7 +199,13 @@ if [ "${#JS[@]}" -gt 0 ]; then
 	ESLINT=tools/eslint/node_modules/.bin/eslint
 	[ -x "${ESLINT}" ] || ESLINT=eslint
 	if command -v "${ESLINT}" >/dev/null 2>&1; then
-		"${ESLINT}" --no-eslintrc -c scripts/eslint-erreurs.json -- "${JS[@]}" || echec "eslint (no-empty, no-unused-vars caughtErrors:all, prefer-promise-reject-errors)"
+		# Règles locales (scripts/eslint-regles/, L10) et cliquet : un compte (fichier, règle) au-dessus de
+		# scripts/eslint-erreurs-baseline.json échoue. rc 1 d'ESLint = erreurs trouvées, le cliquet tranche ;
+		# rc 2 = ESLint en panne, échec.
+		if ! { "${ESLINT}" --no-eslintrc -c scripts/eslint-erreurs.json --rulesdir scripts/eslint-regles -f json -- "${JS[@]}" || [ $? -eq 1 ]; } \
+			| node scripts/eslint-cliquet.js; then
+			echec "eslint R7 (no-empty, no-unused-vars, prefer-promise-reject-errors, no-console, erreur-sans-remontee, ajax-sans-echec, promesse-flottante) au-dessus de la baseline"
+		fi
 	else
 		echec "eslint absent : npm ci --prefix tools/eslint (contrôle R7 bloquant)"
 	fi
