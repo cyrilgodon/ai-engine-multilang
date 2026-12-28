@@ -35,7 +35,6 @@ testeur.run('erreur-sans-remontee', regle('erreur-sans-remontee'), {
 		'try { f(); } catch (e) { R6().signaler(e, "x"); }',
 		'try { f(); } catch (e) { throw e; }',
 		'try { f(); } catch (e) { reject(e); }',
-		'try { f(); } catch (e) { rappel(e); }',
 		'function s() { try { f(); } catch (e) { // ignore-erreur: sonde JSON\n return null; } }',
 		'try { f(); } catch (e) { /* ignore-erreur: optionnel */ }',
 		'p.catch(function (e) { R6().signaler(e, "x"); });',
@@ -45,6 +44,11 @@ testeur.run('erreur-sans-remontee', regle('erreur-sans-remontee'), {
 		'd.fail(function (xhr) { R6().echecAjax(xhr, "t"); });',
 		'p.catch(function (e) { // ignore-erreur: NotAllowedError\n });',
 		'var o = { error: 1 };',
+		'es.addEventListener("error", function () { R6().signaler(new Error("x"), "c"); });',
+		'racine.addEventListener("error", filet.surErreur);',
+		'el.addEventListener("click", function () {});',
+		'es.addEventListener("error", function () { // ignore-erreur: outil de débogage\n console.log(1); });',
+		'd.fail(function (xhr) { alert(R6().messageAjax(xhr, "t")); R6().signaler(xhr, "ajax"); });',
 	],
 	invalid: [
 		{ code: 'try { f(); } catch (e) { console.error(e); }', errors: [{ messageId: 'catch' }] },
@@ -59,6 +63,18 @@ testeur.run('erreur-sans-remontee', regle('erreur-sans-remontee'), {
 		{ code: 'p.then(ok, function () {});', errors: [{ messageId: 'callback' }] },
 		{ code: '$.ajax({ url: u, error: function (xhr, s, err) { console.log(err); } });', errors: [{ messageId: 'callback' }] },
 		{ code: 'try { f(); } catch (e) {\n r = 1;\n s = 2;\n // ignore-erreur: trop loin\n }', errors: [{ messageId: 'catch' }] },
+		// L13 : un appel qui reçoit l'erreur sans être signaler/echecAjax/reject ne remonte pas.
+		{ code: 'try { f(); } catch (e) { rappel(e); }', errors: [{ messageId: 'catch' }] },
+		{ code: 'try { f(); } catch (e) { log("x", e); }', errors: [{ messageId: 'catch' }] },
+		{ code: 'try { f(); } catch (e) { controller.error(e); }', errors: [{ messageId: 'catch' }] },
+		{ code: '$.ajax({ url: u, error: function (xhr) { alert(message(xhr)); } });', errors: [{ messageId: 'callback' }] },
+		{ code: 'es.addEventListener("error", function (ev) { console.log(ev); });', errors: [{ messageId: 'callback' }] },
+		{ code: 'es.addEventListener(\'error\', (ev) => { etat = 0; });', errors: [{ messageId: 'callback' }] },
+		{ code: 'd.fail(function (xhr) { eaiMessageAjax(xhr); });', errors: [{ messageId: 'callback' }] },
+		{ code: 'try { f(); } catch (e) { log(); }', errors: [{ messageId: 'catch' }] },
+		// L13 : « ignore-erreur: » sans motif n'exempte pas.
+		{ code: 'try { f(); } catch (e) { // ignore-erreur:\n }', errors: [{ messageId: 'catch' }] },
+		{ code: 'p.catch(function () { /* ignore-erreur: */ });', errors: [{ messageId: 'callback' }] },
 	],
 });
 
@@ -79,6 +95,7 @@ testeur.run('ajax-sans-echec', regle('ajax-sans-echec'), {
 		{ code: '$.post(u, d, ok);', errors: [{ messageId: 'ajax' }] },
 		{ code: 'jQuery.get(u).done(ok).always(fin);', errors: [{ messageId: 'ajax' }] },
 		{ code: '$.getJSON(u, ok);', errors: [{ messageId: 'ajax' }] },
+		{ code: '$.post(u, d, ok); // ignore-erreur:', errors: [{ messageId: 'ajax' }] },
 	],
 });
 
@@ -102,6 +119,7 @@ testeur.run('promesse-flottante', regle('promesse-flottante'), {
 		{ code: 'p.then(ok).finally(fin);', errors: [{ messageId: 'flottante' }] },
 		{ code: 'async function charger() {} charger();', errors: [{ messageId: 'flottante' }] },
 		{ code: 'const charger = async () => {}; charger();', errors: [{ messageId: 'flottante' }] },
+		{ code: 'fetch(u).then(ok); // ignore-erreur:   ', errors: [{ messageId: 'flottante' }] },
 	],
 });
 

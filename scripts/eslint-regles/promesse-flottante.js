@@ -4,7 +4,7 @@
  * et l'appel d'une fonction async déclarée dans le même fichier. « void » devant = décision explicite.
  * Hors de portée (sans types) : une promesse rendue par une fonction d'un autre fichier ; le filet
  * unhandledrejection du module R6 la remonte à l'exécution (limite écrite dans la spec L10).
- * Exemption : « ignore-erreur: <motif> » sur la ligne de l'instruction.
+ * Exemption : « ignore-erreur: <motif> » sur la ligne de l'instruction. Motif obligatoire (L13).
  * Copie identique dans les 5 dépôts (scripts/eslint-regles/).
  */
 'use strict';
@@ -61,7 +61,7 @@ module.exports = {
 				if (n.expression.type === 'CallExpression') instructions.push(n);
 			},
 			'Program:exit'() {
-				const commentaires = source.getAllComments().filter((c) => c.value.includes('ignore-erreur:'));
+				const commentaires = source.getAllComments().filter((c) => /ignore-erreur:\s*[^\s*]/.test(c.value));
 				for (const n of instructions) {
 					const appel = n.expression;
 					const { then, gere } = maillons(appel);

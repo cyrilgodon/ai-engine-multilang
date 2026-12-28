@@ -3,7 +3,7 @@
  * Visé : $.ajax / $.post / $.get / $.getJSON (ou jQuery.*) sans « error: » dans ses options et sans
  * .fail / .catch / .then(a, b) dans la chaîne. Un appel rendu, attendu ou affecté n'est pas signalé :
  * l'appelant gère (limite écrite dans la spec L10).
- * Exemption : « ignore-erreur: <motif> » sur la ligne de l'appel.
+ * Exemption : « ignore-erreur: <motif> » sur la ligne de l'appel. Motif obligatoire (L13).
  * Copie identique dans les 5 dépôts (scripts/eslint-regles/).
  */
 'use strict';
@@ -61,7 +61,7 @@ module.exports = {
 				const { gere, sommet } = chaine(n);
 				if (gere || lu(sommet)) return;
 				const ligne = n.loc.start.line;
-				if (source.getAllComments().some((c) => c.value.includes('ignore-erreur:') && c.loc.start.line === ligne)) return;
+				if (source.getAllComments().some((c) => /ignore-erreur:\s*[^\s*]/.test(c.value) && c.loc.start.line === ligne)) return;
 				context.report({ node: n, messageId: 'ajax' });
 			},
 		};
